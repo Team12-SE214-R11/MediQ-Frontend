@@ -28,6 +28,13 @@ type SessionResponse = components['schemas']['SessionResponse']
 type PendingTwoFactorResponse = components['schemas']['PendingTwoFactorResponse']
 export type PublicProfile = components['schemas']['PublicProfile']
 export type PasskeySummary = components['schemas']['PasskeySummary']
+export type RegisterPasskeyOptions = components['schemas']['RegisterPasskeyOptions']
+export type AttestationCredential = components['schemas']['AttestationCredential']
+export type TwoFactorResponse =
+  | { action: 'SETUP'; twoFactorEnabled: false; secret: string; otpauthUri: string }
+  | { action: 'SETUP'; twoFactorEnabled: true; message: string }
+  | { action: 'ENABLE'; twoFactorEnabled: true; message: string }
+  | { action: 'DISABLE'; twoFactorEnabled: false; message: string }
 export type SessionResult = SessionResponse | PendingTwoFactorResponse
 
 const apiBaseUrl = import.meta.env.VITE_API_URL ?? '/api/v1'
@@ -130,12 +137,14 @@ export const apiClient = {
   },
   deleteAvatar: () => request<void>({ method: 'DELETE', url: '/users/me/avatar' }),
   changePassword: (currentPassword: string, newPassword: string) => request<void>({ method: 'PUT', url: '/auth/password', data: { currentPassword, newPassword } }),
-  setupTwoFactor: (input: { action: 'SETUP' } | { action: 'ENABLE' | 'DISABLE'; currentPassword: string; totpCode: string }) => request<{ action: string; twoFactorEnabled: boolean; secret?: string; otpauthUri?: string; message?: string }>({ method: 'PUT', url: '/auth/2fa', data: input }),
+  setupTwoFactor: (input: { action: 'SETUP' } | { action: 'ENABLE' | 'DISABLE'; currentPassword: string; totpCode: string }) => request<TwoFactorResponse>({ method: 'PUT', url: '/auth/2fa', data: input }),
   deleteAccount: (password: string) => request<void>({ method: 'DELETE', url: '/users/me', data: { password } }),
   listPasskeys: () => request<{ data: PasskeySummary[] }>({ method: 'GET', url: '/auth/passkeys' }),
   renamePasskey: (id: string, name: string) => request<PasskeySummary>({ method: 'PATCH', url: `/auth/passkeys/${encodeURIComponent(id)}`, data: { name } }),
   deletePasskey: (id: string) => request<void>({ method: 'DELETE', url: `/auth/passkeys/${encodeURIComponent(id)}` }),
   passkeyChallenge: () => request<components['schemas']['LoginPasskeyOptions']>({ method: 'POST', url: '/auth/passkey/challenge', data: { purpose: 'LOGIN' } }),
+  passkeyRegistrationChallenge: () => request<RegisterPasskeyOptions>({ method: 'POST', url: '/auth/passkey/challenge', data: { purpose: 'REGISTER' } }),
+  registerPasskey: (challenge: string, credential: AttestationCredential, name?: string) => request<PasskeySummary>({ method: 'POST', url: '/auth/passkey/register', data: { challenge, credential, name } }),
   passkeyLogin: async (challenge: string, credential: components['schemas']['AssertionCredential']) => {
     const result = await request<SessionResponse>({ method: 'POST', url: '/auth/passkey/login', data: { challenge, credential } })
     applySessionToken(result)

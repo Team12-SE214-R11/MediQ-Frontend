@@ -34,6 +34,7 @@ import { NotificationItem } from './pages/notifications'
 import { cn, formatDate } from './lib/utils'
 import { api, unreadCount, useCurrentUser, useDb, useStore } from './mock/store'
 import { apiClient } from './lib/api-client'
+import { useAuthStore } from './store/auth'
 import { clearRemoteSession } from './mock/store'
 import type { Role } from './types'
 
@@ -50,7 +51,9 @@ export function Logo({ dark }: { dark?: boolean }) {
 /** Guest không xem công khai: mọi màn nội dung chuyển về /login?redirect=… (quyết định 17/11/2026, theo SRS). */
 export function RequireAuth({ children, roles, memberOnly }: { children: ReactNode; roles?: Role[]; memberOnly?: boolean }) {
   const me = useCurrentUser()
+  const isInitializing = useAuthStore((state) => state.isInitializing)
   const loc = useLocation()
+  if (isInitializing) return <div className="grid min-h-screen place-items-center" role="status" aria-label="Đang khôi phục phiên đăng nhập"><span className="size-8 animate-spin rounded-full border-4 border-primary-200 border-t-primary-700" /></div>
   if (!me) return <Navigate to={`/login?redirect=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
   if (me.status === 'SUSPENDED') return <Navigate to="/suspended" replace />
   // BR-03: Admin không duyệt feed / tìm kiếm, chỉ mở chi tiết qua liên kết kiểm duyệt.

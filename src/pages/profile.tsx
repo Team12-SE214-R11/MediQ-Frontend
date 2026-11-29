@@ -1,14 +1,15 @@
 import { BookmarkX, Copy, Fingerprint, Lock, Pencil, Plus, Settings, ShieldCheck, Trash2 } from 'lucide-react'
-import { type FormEvent, useRef, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
 import { ArticleCard, Disclaimer, DoctorBadge, QuestionCard, ReportButton } from '../components/domain'
 import { Avatar, Badge, Breadcrumb, Button, Card, EmptyState, ErrorBanner, InfoBox, Modal, SkeletonList, TextInput, Textarea, toast, useAction, useFakeLoading } from '../components/ui'
 import { NotFoundPage } from '../layouts'
 import { PasswordInput, PasswordStrength } from './auth'
 import { LIMITS, cn, formatDate, maskEmail, maskLicense, passwordChecks, readImageFile, timeAgo } from '../lib/utils'
-import { api, call, clearRemoteSession, doctorProfileOf, isVerifiedDoctor, scoreOf, useCurrentUser, useDb } from '../mock/store'
+import { api, clearRemoteSession, doctorProfileOf, isVerifiedDoctor, scoreOf, useCurrentUser, useDb } from '../mock/store'
 import { applySession } from '../app/session'
-import { apiClient } from '../lib/api-client'
+import { apiClient, fromBase64Url, sessionToken, toBase64Url, type PasskeySummary, type RegisterPasskeyOptions } from '../lib/api-client'
 
 const NARROW = 'mx-auto max-w-[845px]'
 
@@ -263,28 +264,67 @@ export function DoctorProfilePage() {
 
 // ---------- WF-USR-05 ----------
 const SECTIONS = [['password', 'Đổi mật khẩu'], ['2fa', 'Xác thực 2 yếu tố'], ['passkey', 'Passkey'], ['danger', 'Vùng nguy hiểm']] as const
-const TOTP_SECRET = 'JBSW Y3DP EHPK 3PXP'
+
+function toCredentialCreationOptions(options: RegisterPasskeyOptions): PublicKeyCredentialCreationOptions {
+  return {
+    ...options.publicKey,
+    challenge: fromBase64Url(options.publicKey.challenge),
+    user: { ...options.publicKey.user, id: fromBase64Url(options.publicKey.user.id) },
+    excludeCredentials: options.publicKey.excludeCredentials.map((credential) => ({ ...credential, id: fromBase64Url(credential.id) })),
+  }
+}
 
 export function SecurityPage() {
   const me = useCurrentUser()
   const navigate = useNavigate()
   const [setup, setSetup] = useState(false)
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean | null>(null)
+  const [twoFactorSecret, setTwoFactorSecret] = useState<string | null>(null)
+  const [twoFactorUri, setTwoFactorUri] = useState<string | null>(null)
   const [pw, setPw] = useState('')
   const [code, setCode] = useState('')
+  const [passkeys, setPasskeys] = useState<PasskeySummary[]>([])
+  const [passkeysLoading, setPasskeysLoading] = useState(true)
+  const [passkeysLoadError, setPasskeysLoadError] = useState<string | null>(null)
   const [del, setDel] = useState(false)
   const [delPw, setDelPw] = useState('')
   const twofa = useAction()
+  const passkeyAction = useAction()
   const pwAction = useAction()
   const [curPw, setCurPw] = useState('')
   const [newPw, setNewPw] = useState('')
   const [newPw2, setNewPw2] = useState('')
   const remove = useAction()
+  useEffect(() => {
+    let cancelled = false
+    void apiClient.listPasskeys().then(({ data }) => {
+      if (!cancelled) setPasskeys(data)
+    }).catch((error: unknown) => {
+      if (!cancelled) setPasskeysLoadError(error instanceof Error ? error.message : 'Không tải được danh sách Passkey.')
+    }).finally(() => {
+      if (!cancelled) setPasskeysLoading(false)
+    })
+    return () => { cancelled = true }
+  }, [])
   if (!me) return <Navigate to="/login" replace />
 
+  const openTwoFactorSetup = async () => {
+    const result = await twofa.run(() => apiClient.setupTwoFactor({ action: 'SETUP' }), { silent: true })
+    if (!result) return
+    setTwoFactorEnabled(result.twoFactorEnabled)
+    setTwoFactorSecret('secret' in result ? result.secret : null)
+    setTwoFactorUri('otpauthUri' in result ? result.otpauthUri : null)
+    setSetup(true)
+  }
   const toggle2FA = async () => {
-    const ok = await twofa.run(() => call(() => { if (me.twoFA) api.disable2FA(pw); else api.enable2FA(pw, code); return true }), { silent: true })
-    if (ok) {
-      toast.success(me.twoFA ? 'Đã tắt xác thực hai yếu tố' : 'Đã bật xác thực hai yếu tố')
+    if (twoFactorEnabled === null) return
+    const action = twoFactorEnabled ? 'DISABLE' : 'ENABLE'
+    const result = await twofa.run(() => apiClient.setupTwoFactor({ action, currentPassword: pw, totpCode: code }), { silent: true })
+    if (result) {
+      setTwoFactorEnabled(result.twoFactorEnabled)
+      setTwoFactorSecret(null)
+      setTwoFactorUri(null)
+      toast.success(result.twoFactorEnabled ? 'Đã bật xác thực hai yếu tố' : 'Đã tắt xác thực hai yếu tố')
       setSetup(false)
       setPw('')
       setCode('')
@@ -301,10 +341,55 @@ export function SecurityPage() {
     }
   }
   const deleteAccount = async () => {
-    const ok = await remove.run(async () => { await apiClient.deleteAccount(delPw); await apiClient.logout(); clearRemoteSession(); return true }, { silent: true })
+    const ok = await remove.run(async () => { await apiClient.deleteAccount(delPw); sessionToken.clear(); clearRemoteSession(); return true }, { silent: true })
     if (ok) {
       toast.success('Tài khoản đã được xoá')
       navigate('/login')
+    }
+  }
+  const addPasskey = async () => {
+    const name = window.prompt('Tên cho Passkey mới', `Thiết bị ${passkeys.length + 1}`)?.trim()
+    if (!name) return
+    const result = await passkeyAction.run(async () => {
+      if (!window.PublicKeyCredential || !navigator.credentials) throw new Error('Trình duyệt chưa hỗ trợ Passkey.')
+      const options = await apiClient.passkeyRegistrationChallenge()
+      const credential = await navigator.credentials.create({ publicKey: toCredentialCreationOptions(options) })
+      if (!(credential instanceof window.PublicKeyCredential)) throw new Error('Không nhận được Passkey từ thiết bị.')
+      const response = credential.response as AuthenticatorAttestationResponse
+      return apiClient.registerPasskey(options.publicKey.challenge, {
+        id: credential.id,
+        rawId: toBase64Url(credential.rawId),
+        type: 'public-key',
+        response: {
+          clientDataJSON: toBase64Url(response.clientDataJSON),
+          attestationObject: toBase64Url(response.attestationObject),
+        },
+        clientExtensionResults: credential.getClientExtensionResults() as Record<string, unknown>,
+      }, name)
+    }, { silent: true })
+    if (result) {
+      setPasskeys((current) => [...current, result])
+      toast.success('Đã thêm Passkey')
+    }
+  }
+  const renamePasskey = async (passkey: PasskeySummary) => {
+    const name = window.prompt('Tên mới cho Passkey', passkey.name)?.trim()
+    if (!name || name === passkey.name) return
+    const result = await passkeyAction.run(() => apiClient.renamePasskey(passkey.id, name), { silent: true })
+    if (result) {
+      setPasskeys((current) => current.map((item) => item.id === result.id ? result : item))
+      toast.success('Đã đổi tên Passkey')
+    }
+  }
+  const removePasskey = async (passkey: PasskeySummary) => {
+    if (!window.confirm(`Xoá Passkey "${passkey.name}"?`)) return
+    const removed = await passkeyAction.run(async () => {
+      await apiClient.deletePasskey(passkey.id)
+      return true
+    }, { silent: true })
+    if (removed) {
+      setPasskeys((current) => current.filter((item) => item.id !== passkey.id))
+      toast.success('Đã xoá Passkey')
     }
   }
   return (
@@ -336,54 +421,58 @@ export function SecurityPage() {
           <Card id="2fa">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-h4 font-semibold">2. Xác thực hai yếu tố (2FA TOTP)</h2>
-              <Badge tone={me.twoFA ? 'success' : 'neutral'}>{me.twoFA ? 'Đang bật' : 'Chưa bật'}</Badge>
+              <Badge tone={twoFactorEnabled ? 'success' : 'neutral'}>{twoFactorEnabled === null ? 'Chưa tải trạng thái' : twoFactorEnabled ? 'Đang bật' : 'Chưa bật'}</Badge>
             </div>
+            {twofa.error && <div className="mt-4"><ErrorBanner message={twofa.error.message} /></div>}
             {!setup ? (
-              <div className="mt-4"><Button variant={me.twoFA ? 'outline' : 'primary'} onClick={() => setSetup(true)}>{me.twoFA ? 'Tắt 2FA' : 'Bật 2FA'}</Button></div>
+              <div className="mt-4"><Button variant={twoFactorEnabled ? 'outline' : 'primary'} loading={twofa.loading} onClick={() => void openTwoFactorSetup()}>{twoFactorEnabled === null ? 'Quản lý 2FA' : twoFactorEnabled ? 'Tắt 2FA' : 'Bật 2FA'}</Button></div>
             ) : (
               <div className="mt-4 space-y-4">
-                {twofa.error && <ErrorBanner message={twofa.error.message} />}
-                {!me.twoFA && (
+                {twoFactorEnabled === false && (
                   <div>
                     <p className="text-body-md font-semibold">B1. Quét mã QR bằng ứng dụng Authenticator</p>
                     <div className="mt-2 flex flex-wrap items-center gap-4">
-                      <div className="grid size-40 grid-cols-8 gap-0.5 rounded-md border border-neutral-300 bg-white p-2" role="img" aria-label="Mã QR giả lập">
-                        {Array.from({ length: 64 }, (_, i) => <span key={i} className={(i * 7 + (i % 5) * 3) % 3 === 0 ? 'bg-neutral-900' : 'bg-white'} />)}
-                      </div>
+                      {twoFactorUri && <div className="rounded-md border border-neutral-300 bg-white p-2"><QRCodeSVG value={twoFactorUri} size={160} aria-label="Mã QR thiết lập xác thực hai yếu tố" /></div>}
                       <div>
-                        <p className="text-body-md text-neutral-700">Hoặc nhập khoá thủ công:</p>
-                        <p className="mt-1 font-mono text-body-lg font-medium">{TOTP_SECRET}</p>
-                        <Button variant="ghost" size="sm" icon={<Copy className="size-4" />} onClick={() => { void navigator.clipboard?.writeText(TOTP_SECRET.replace(/ /g, '')); toast.success('Đã sao chép khoá') }}>Sao chép</Button>
+                        {twoFactorSecret && <>
+                          <p className="text-body-md text-neutral-700">Hoặc nhập khoá thủ công:</p>
+                          <p className="mt-1 font-mono text-body-lg font-medium">{twoFactorSecret.match(/.{1,4}/g)?.join(' ')}</p>
+                          <Button variant="ghost" size="sm" icon={<Copy className="size-4" />} onClick={() => { void navigator.clipboard?.writeText(twoFactorSecret); toast.success('Đã sao chép khoá') }}>Sao chép</Button>
+                        </>}
                       </div>
                     </div>
                   </div>
                 )}
-                <TextInput label={me.twoFA ? 'Nhập mật khẩu hiện tại để tắt 2FA' : 'B2. Nhập mật khẩu hiện tại'} type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
-                {!me.twoFA && <TextInput label="B3. Nhập mã 6 chữ số từ ứng dụng" inputMode="numeric" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} className="font-mono tracking-widest" hint="Prototype chấp nhận mọi mã 6 chữ số, trừ 000000." />}
+                {twoFactorEnabled && <p className="text-body-md text-neutral-700">Nhập mã hiện tại từ ứng dụng Authenticator để xác nhận tắt 2FA.</p>}
+                <TextInput label="Nhập mật khẩu hiện tại" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+                <TextInput label={twoFactorEnabled ? 'Nhập mã 6 chữ số hiện tại' : 'B2. Nhập mã 6 chữ số từ ứng dụng'} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} className="font-mono tracking-widest" />
                 <div className="flex flex-col-reverse gap-3 md:flex-row md:justify-end">
-                  <Button variant="outline" onClick={() => { setSetup(false); twofa.clearError() }}>Huỷ</Button>
-                  <Button variant={me.twoFA ? 'danger' : 'primary'} loading={twofa.loading} disabled={!pw || (!me.twoFA && code.length !== 6)} onClick={toggle2FA}>{me.twoFA ? 'Xác nhận tắt 2FA' : 'Xác nhận bật 2FA'}</Button>
+                  <Button variant="outline" onClick={() => { setSetup(false); setTwoFactorSecret(null); setTwoFactorUri(null); twofa.clearError() }}>Huỷ</Button>
+                  <Button variant={twoFactorEnabled ? 'danger' : 'primary'} loading={twofa.loading} disabled={!pw || code.length !== 6} onClick={toggle2FA}>{twoFactorEnabled ? 'Xác nhận tắt 2FA' : 'Xác nhận bật 2FA'}</Button>
                 </div>
               </div>
             )}
           </Card>
 
           <Card id="passkey">
-            <h2 className="text-h4 font-semibold">3. Passkey (đăng nhập không mật khẩu) <span className="font-normal text-neutral-700">({me.passkeys.length}/{LIMITS.passkeys})</span></h2>
+            <h2 className="text-h4 font-semibold">3. Passkey (đăng nhập không mật khẩu) <span className="font-normal text-neutral-700">({passkeys.length}/{LIMITS.passkeys})</span></h2>
+            {passkeysLoadError && <div className="mt-4"><ErrorBanner message={passkeysLoadError} /></div>}
+            {passkeyAction.error && <div className="mt-4"><ErrorBanner message={passkeyAction.error.message} /></div>}
             <ul className="mt-4 divide-y divide-neutral-200 rounded-md border border-neutral-200">
-              {me.passkeys.length === 0 && <li className="p-4 text-body-md text-neutral-700">Chưa có Passkey nào.</li>}
-              {me.passkeys.map((p) => (
+              {passkeysLoading && <li className="p-4 text-body-md text-neutral-700">Đang tải danh sách Passkey…</li>}
+              {!passkeysLoading && passkeys.length === 0 && <li className="p-4 text-body-md text-neutral-700">Chưa có Passkey nào.</li>}
+              {passkeys.map((p) => (
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                  <span className="flex items-center gap-3 text-body-md"><Fingerprint className="size-5 text-primary-700" aria-hidden /><span><span className="font-semibold">{p.name}</span><span className="block text-caption text-neutral-700">Tạo {formatDate(p.createdAt)}</span></span></span>
+                  <span className="flex items-center gap-3 text-body-md"><Fingerprint className="size-5 text-primary-700" aria-hidden /><span><span className="font-semibold">{p.name}</span><span className="block text-caption text-neutral-700">Tạo {formatDate(p.createdAt)}{p.lastUsedAt && ` · Dùng gần nhất ${formatDate(p.lastUsedAt)}`}</span></span></span>
                   <span className="flex gap-1">
-                    <Button variant="ghost" size="sm" onClick={() => { const name = window.prompt('Tên mới cho Passkey', p.name); if (name) api.renamePasskey(p.id, name) }}>Đổi tên</Button>
-                    <Button variant="ghost" size="sm" className="text-danger-700" icon={<Trash2 className="size-4" />} onClick={() => { if (window.confirm(`Xoá Passkey "${p.name}"?`)) api.removePasskey(p.id) }}>Xoá</Button>
+                    <Button variant="ghost" size="sm" disabled={passkeyAction.loading} onClick={() => void renamePasskey(p)}>Đổi tên</Button>
+                    <Button variant="ghost" size="sm" disabled={passkeyAction.loading} className="text-danger-700" icon={<Trash2 className="size-4" />} onClick={() => void removePasskey(p)}>Xoá</Button>
                   </span>
                 </li>
               ))}
             </ul>
             <div className="mt-4">
-              <Button variant="outline" icon={<Plus className="size-4" />} disabled={me.passkeys.length >= LIMITS.passkeys} onClick={() => { try { api.addPasskey(`Thiết bị ${me.passkeys.length + 1}`); toast.success('Đã thêm Passkey (giả lập)') } catch (e) { toast.error(e instanceof Error ? e.message : 'Lỗi') } }}>Thêm Passkey mới</Button>
+              <Button variant="outline" loading={passkeyAction.loading} icon={<Plus className="size-4" />} disabled={passkeyAction.loading || passkeysLoading || !!passkeysLoadError || passkeys.length >= LIMITS.passkeys} onClick={() => void addPasskey()}>Thêm Passkey mới</Button>
             </div>
           </Card>
 

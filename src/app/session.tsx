@@ -12,20 +12,24 @@ export function applySession(profile: Awaited<ReturnType<typeof apiClient.getMe>
 export function SessionBootstrap({ children }: { children: ReactNode }) {
   useEffect(() => {
     void (async () => {
-      const token = await apiClient.refresh()
-      if (!token) {
-        useAuthStore.getState().clearSession()
-        clearRemoteSession()
-        return
-      }
       try {
-        const profile = await apiClient.getMe()
-        // Refresh responses carry the role; fetch it from the lightweight JWT-free
-        // profile flag when available and default to the member role otherwise.
-        applySession(profile, sessionRole.get() ?? (profile.verifiedDoctor ? 'VERIFIED_DOCTOR' : 'NORMAL_USER'))
-      } catch {
-        sessionToken.clear()
-        clearRemoteSession()
+        const token = await apiClient.refresh()
+        if (!token) {
+          useAuthStore.getState().clearSession()
+          clearRemoteSession()
+          return
+        }
+        try {
+          const profile = await apiClient.getMe()
+          // Refresh responses carry the role; fetch it from the lightweight JWT-free
+          // profile flag when available and default to the member role otherwise.
+          applySession(profile, sessionRole.get() ?? (profile.verifiedDoctor ? 'VERIFIED_DOCTOR' : 'NORMAL_USER'))
+        } catch {
+          sessionToken.clear()
+          clearRemoteSession()
+        }
+      } finally {
+        useAuthStore.getState().finishInitialization()
       }
     })()
   }, [])

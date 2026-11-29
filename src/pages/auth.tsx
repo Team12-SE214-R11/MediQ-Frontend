@@ -256,7 +256,7 @@ export function LoginPage() {
         <Button type="submit" size="lg" full loading={loading} disabled={!email || !password}>??ng nh?p</Button>
         <div className="flex items-center gap-3 text-body-md text-neutral-700"><span className="h-px flex-1 bg-neutral-300" />ho?c<span className="h-px flex-1 bg-neutral-300" /></div>
         <div>
-          <Button type="button" variant="outline" size="lg" full icon={<Fingerprint className="size-5" />} loading={pk.loading} disabled={!email} onClick={passkey}>??ng nh?p b?ng Passkey</Button>
+          <Button type="button" variant="outline" size="lg" full icon={<Fingerprint className="size-5" />} loading={pk.loading} onClick={passkey}>??ng nh?p b?ng Passkey</Button>
           <p className="mt-2 text-center text-caption text-neutral-700">D?ng v?n tay, khu?n m?t ho?c m? PIN c?a thi?t b?.</p>
         </div>
         <InfoBox icon={<Info />}>MediQ kh?ng g?i m?t kh?u ho?c m? x?c th?c qua k?nh kh?ng an to?n.</InfoBox>
