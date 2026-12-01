@@ -5,3 +5,9 @@ dist
 *.log
 .env
 .env.*
+
+# Documentation for contributors and agents (not needed in the image)
+AGENTS.md
+CONTRIBUTING.md
+FOLDER_STRUCTURE.md
+agent-docs
