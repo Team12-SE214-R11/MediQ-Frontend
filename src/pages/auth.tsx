@@ -127,13 +127,16 @@ export function VerifyPendingPage() {
   const token = params.get('token') ?? ''
   const navigate = useNavigate()
   const cd = useCountdown(45)
-  const { run } = useAction()
+  const { run, loading, error } = useAction()
+  const verificationStartedFor = useRef<string | null>(null)
   const [verified, setVerified] = useState(false)
   useEffect(() => {
-    if (!token) return
+    if (!token || verificationStartedFor.current === token) return
+    verificationStartedFor.current = token
     void run(() => apiClient.verifyEmail(token), { silent: true }).then((result) => {
+      if (verificationStartedFor.current !== token) return
       if (result) { setVerified(true); navigate('/verify-email-success', { replace: true }) }
-    else navigate(`/verify-email-success?error=1&email=${encodeURIComponent(email)}`, { replace: true })
+      else navigate(`/verify-email-success?error=1&email=${encodeURIComponent(email)}`, { replace: true })
     })
   }, [email, token, run, navigate])
   if (token && !verified) return <div className="py-8 text-center"><MailCheck className="mx-auto size-16 text-primary-500" aria-hidden /><p className="mt-4 text-body-md text-neutral-700">Đang xác minh email…</p></div>
@@ -149,7 +152,8 @@ export function VerifyPendingPage() {
         <li>Liên kết có hiệu lực trong 24 giờ</li>
       </ol>
       <div className="mt-4 space-y-3">
-        <Button size="lg" variant="outline" full disabled={cd.left > 0} onClick={() => { void run(() => apiClient.resendVerification(email), { silent: true }).then(() => { cd.restart(); toast.success('Đã gửi lại email xác minh') }) }}>
+        {error && <ErrorBanner message={error.message} />}
+        <Button size="lg" variant="outline" full loading={loading} disabled={cd.left > 0 || !email} onClick={() => { void run(() => apiClient.resendVerification(email), { silent: true }).then((result) => { if (result) { cd.restart(); toast.success('Đã gửi lại email xác minh') } }) }}>
           {cd.left > 0 ? `Gửi lại email xác minh (${cd.label})` : 'Gửi lại email xác minh'}
         </Button>
       </div>
@@ -164,7 +168,7 @@ export function VerifySuccessPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const email = params.get('email') ?? ''
-  const { run, loading } = useAction()
+  const { run, loading, error } = useAction()
   if (params.get('error')) {
     return (
       <div className="text-center">
@@ -172,6 +176,7 @@ export function VerifySuccessPage() {
         <h1 className="mt-4 text-h2 text-primary-900">Không thể xác minh email</h1>
         <p className="mt-2 text-body-md text-neutral-700">Liên kết đã hết hạn hoặc không còn hợp lệ.</p>
         <div className="mt-6 space-y-3">
+          {error && <ErrorBanner message={error.message} />}
           <Button size="lg" full variant="outline" loading={loading} disabled={!email} onClick={() => { void run(() => apiClient.resendVerification(email), { silent: true }).then((result) => { if (result) toast.success('Đã gửi lại email xác minh') }) }}>Gửi lại email xác minh</Button>
           <Link to="/login" className="block font-semibold text-primary-500 underline">Quay lại Đăng nhập</Link>
         </div>
@@ -219,12 +224,12 @@ export function LoginPage() {
 
   const passkey = async () => {
     const result = await pk.run(async () => {
-      if (!window.PublicKeyCredential || !navigator.credentials) throw new Error('Thi?t b? ch?a h? tr? Passkey.')
+      if (!window.PublicKeyCredential || !navigator.credentials) throw new Error('Thiết bị chưa hỗ trợ Passkey.')
       const options = await apiClient.passkeyChallenge()
       const credential = await navigator.credentials.get({
         publicKey: { ...options.publicKey, challenge: fromBase64Url(options.publicKey.challenge) },
       }) as PublicKeyCredential | null
-      if (!credential) throw new Error('Kh?ng nh?n ???c x?c th?c Passkey.')
+      if (!credential) throw new Error('Không nhận được thông tin xác thực Passkey.')
       const response = credential.response as AuthenticatorAssertionResponse
       return apiClient.passkeyLogin(options.publicKey.challenge, {
         id: credential.id,
@@ -245,23 +250,23 @@ export function LoginPage() {
   const err = error ?? pk.error
   return (
     <form onSubmit={submit} noValidate>
-      <Heading title="??ng nh?p v?o MediQ">{redirect ? 'Vui l?ng ??ng nh?p ?? ti?p t?c.' : 'H?i ??p y t? c?ng b?c s? ?? ???c x?c minh danh t?nh.'}</Heading>
+      <Heading title="Đăng nhập vào MediQ">{redirect ? 'Vui lòng đăng nhập để tiếp tục.' : 'Hỏi đáp y tế cùng bác sĩ đã được xác minh danh tính.'}</Heading>
       <div className="space-y-6">
         {err && <ErrorBanner message={err.message} />}
         <TextInput label="Email" type="email" inputMode="email" autoComplete="username webauthn" placeholder="ten@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
         <div>
-          <PasswordInput label="M?t kh?u" value={password} onChange={setPassword} autoComplete="current-password" />
-          <p className="mt-2 text-right"><Link to="/forgot-password" className="text-body-md font-semibold text-primary-500 underline">Qu?n m?t kh?u?</Link></p>
+          <PasswordInput label="Mật khẩu" value={password} onChange={setPassword} autoComplete="current-password" />
+          <p className="mt-2 text-right"><Link to="/forgot-password" className="text-body-md font-semibold text-primary-500 underline">Quên mật khẩu?</Link></p>
         </div>
-        <Button type="submit" size="lg" full loading={loading} disabled={!email || !password}>??ng nh?p</Button>
-        <div className="flex items-center gap-3 text-body-md text-neutral-700"><span className="h-px flex-1 bg-neutral-300" />ho?c<span className="h-px flex-1 bg-neutral-300" /></div>
+        <Button type="submit" size="lg" full loading={loading} disabled={!email || !password}>Đăng nhập</Button>
+        <div className="flex items-center gap-3 text-body-md text-neutral-700"><span className="h-px flex-1 bg-neutral-300" />hoặc<span className="h-px flex-1 bg-neutral-300" /></div>
         <div>
-          <Button type="button" variant="outline" size="lg" full icon={<Fingerprint className="size-5" />} loading={pk.loading} onClick={passkey}>??ng nh?p b?ng Passkey</Button>
-          <p className="mt-2 text-center text-caption text-neutral-700">D?ng v?n tay, khu?n m?t ho?c m? PIN c?a thi?t b?.</p>
+          <Button type="button" variant="outline" size="lg" full icon={<Fingerprint className="size-5" />} loading={pk.loading} onClick={passkey}>Đăng nhập bằng Passkey</Button>
+          <p className="mt-2 text-center text-caption text-neutral-700">Dùng vân tay, khuôn mặt hoặc mã PIN của thiết bị.</p>
         </div>
-        <InfoBox icon={<Info />}>MediQ kh?ng g?i m?t kh?u ho?c m? x?c th?c qua k?nh kh?ng an to?n.</InfoBox>
+        <InfoBox icon={<Info />}>MediQ không gửi mật khẩu hoặc mã xác thực qua kênh không an toàn.</InfoBox>
       </div>
-      <p className="mt-6 text-center text-body-md text-neutral-700">Ch?a c? t?i kho?n? <Link to="/register" className="font-semibold text-primary-500 underline">??ng k?</Link></p>
+      <p className="mt-6 text-center text-body-md text-neutral-700">Chưa có tài khoản? <Link to="/register" className="font-semibold text-primary-500 underline">Đăng ký</Link></p>
     </form>
   )
 }
@@ -313,19 +318,19 @@ export function TwoFactorPage() {
   return (
     <form onSubmit={submit} className="text-center">
       <ShieldCheck className="mx-auto size-16 text-primary-500" aria-hidden />
-      <h1 className="mt-4 text-h2 text-primary-900">X?c th?c hai y?u t?</h1>
-      <p className="mt-2 text-body-md text-neutral-700">M? ?ng d?ng Authenticator v? nh?p m? 6 ch? s? hi?n t?i.</p>
+      <h1 className="mt-4 text-h2 text-primary-900">Xác thực hai yếu tố</h1>
+      <p className="mt-2 text-body-md text-neutral-700">Mở ứng dụng Authenticator và nhập mã 6 chữ số hiện tại.</p>
       {error && <div className="mt-4 text-left"><ErrorBanner message={error.message} /></div>}
-      {cd.left === 0 && <div className="mt-4 text-left"><ErrorBanner message="Phi?n x?c th?c ?? h?t h?n. Vui l?ng ??ng nh?p l?i." /></div>}
+      {cd.left === 0 && <div className="mt-4 text-left"><ErrorBanner message="Phiên xác thực đã hết hạn. Vui lòng đăng nhập lại." /></div>}
       <div className="mt-6 flex justify-center gap-2" onPaste={onPaste}>
         {digits.map((d, i) => (
-          <input key={i} ref={(el) => { refs.current[i] = el }} value={d} onChange={(e) => setAt(i, e.target.value)} onKeyDown={(e) => onKey(i, e)} inputMode="numeric" autoComplete={i === 0 ? 'one-time-code' : 'off'} maxLength={1} aria-label={`Ch? s? th? ${i + 1}`} autoFocus={i === 0}
+          <input key={i} ref={(el) => { refs.current[i] = el }} value={d} onChange={(e) => setAt(i, e.target.value)} onKeyDown={(e) => onKey(i, e)} inputMode="numeric" autoComplete={i === 0 ? 'one-time-code' : 'off'} maxLength={1} aria-label={`Chữ số thứ ${i + 1}`} autoFocus={i === 0}
             className={cn('h-14 w-12 rounded-md border border-neutral-500 text-center text-h2 focus:border-primary-500 focus:ring-3 focus:ring-primary-500/15 focus:outline-none', i === 3 && 'ml-4')} />
         ))}
       </div>
-      <p className="mt-4 text-caption text-neutral-700">Phi?n x?c th?c c?n hi?u l?c: <span className="font-semibold tabular-nums">{cd.label}</span></p>
-      <div className="mt-6"><Button type="submit" size="lg" full loading={loading} disabled={code.length !== 6 || cd.left === 0}>X?c nh?n</Button></div>
-      <p className="mt-6"><Link to="/login" onClick={() => { clearRemoteSession(); useStore.setState({ pending2FA: null }); void apiClient.logout() }} className="text-body-md font-semibold text-primary-500 underline">? Quay l?i ??ng nh?p</Link></p>
+      <p className="mt-4 text-caption text-neutral-700">Phiên xác thực còn hiệu lực: <span className="font-semibold tabular-nums">{cd.label}</span></p>
+      <div className="mt-6"><Button type="submit" size="lg" full loading={loading} disabled={code.length !== 6 || cd.left === 0}>Xác nhận</Button></div>
+      <p className="mt-6"><Link to="/login" onClick={() => { clearRemoteSession(); useStore.setState({ pending2FA: null }) }} className="text-body-md font-semibold text-primary-500 underline">← Quay lại đăng nhập</Link></p>
     </form>
   )
 }
@@ -345,11 +350,11 @@ export function ForgotPasswordPage() {
   if (step === 'request') {
     return (
       <form onSubmit={async (e) => { e.preventDefault(); const result = await run(() => apiClient.forgotPassword(email), { silent: true }); if (result) { cd.restart(); setStep('sent') } }}>
-        <Heading title="Qu?n m?t kh?u?">Nh?p email ?? ??ng k?. N?u h?p l?, ch?ng t?i s? g?i li?n k?t ??t l?i m?t kh?u.</Heading>
+        <Heading title="Quên mật khẩu?">Nhập email đã đăng ký. Nếu hợp lệ, chúng tôi sẽ gửi liên kết đặt lại mật khẩu (hiệu lực 10 phút).</Heading>
         {error && <ErrorBanner message={error.message} />}
         <TextInput label="Email" type="email" inputMode="email" autoComplete="email" placeholder="ten@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-        <div className="mt-6"><Button type="submit" size="lg" full loading={loading} disabled={!email}>G?i h??ng d?n ??t l?i</Button></div>
-        <p className="mt-6 text-center"><Link to="/login" className="text-body-md font-semibold text-primary-500 underline">? Quay l?i ??ng nh?p</Link></p>
+        <div className="mt-6"><Button type="submit" size="lg" full loading={loading} disabled={!email}>Gửi hướng dẫn đặt lại</Button></div>
+        <p className="mt-6 text-center"><Link to="/login" className="text-body-md font-semibold text-primary-500 underline">← Quay lại đăng nhập</Link></p>
       </form>
     )
   }
@@ -357,12 +362,13 @@ export function ForgotPasswordPage() {
     return (
       <div className="text-center">
         <MailCheck className="mx-auto size-16 text-primary-500" aria-hidden />
-        <h1 className="mt-4 text-h2 text-primary-900">Ki?m tra h?p th? c?a b?n</h1>
-        <p className="mt-2 text-body-md text-neutral-700">N?u email n?y ?? ??ng k?, b?n s? nh?n ???c h??ng d?n ??t l?i m?t kh?u trong ?t ph?t. Li?n k?t ch? d?ng ???c m?t l?n.</p>
+        <h1 className="mt-4 text-h2 text-primary-900">Kiểm tra hộp thư của bạn</h1>
+        <p className="mt-2 text-body-md text-neutral-700">Nếu email này đã đăng ký, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu trong ít phút. Liên kết chỉ dùng được một lần.</p>
         <div className="mt-6 space-y-3">
-          <Button size="lg" full variant="outline" disabled={cd.left > 0} onClick={() => { void run(() => apiClient.forgotPassword(email), { silent: true }).then(() => { cd.restart(); toast.success('?? g?i l?i h??ng d?n') }) }}>{cd.left > 0 ? `G?i l?i (${cd.label})` : 'G?i l?i'}</Button>
+          {error && <ErrorBanner message={error.message} />}
+          <Button size="lg" full variant="outline" loading={loading} disabled={cd.left > 0} onClick={() => { void run(() => apiClient.forgotPassword(email), { silent: true }).then((result) => { if (result) { cd.restart(); toast.success('Đã gửi lại hướng dẫn') } }) }}>{cd.left > 0 ? `Gửi lại (${cd.label})` : 'Gửi lại'}</Button>
         </div>
-        <p className="mt-6"><Link to="/login" className="text-body-md font-semibold text-primary-500 underline">Quay l?i ??ng nh?p</Link></p>
+        <p className="mt-6"><Link to="/login" className="text-body-md font-semibold text-primary-500 underline">Quay lại đăng nhập</Link></p>
       </div>
     )
   }
@@ -371,14 +377,14 @@ export function ForgotPasswordPage() {
       e.preventDefault()
       if (!token) return
       const ok = await run(() => apiClient.resetPassword(token, pw), { silent: true })
-      if (ok) { toast.success('?? ??t l?i m?t kh?u. Vui l?ng ??ng nh?p.'); navigate('/login') }
+      if (ok) { toast.success('Đã đặt lại mật khẩu. Vui lòng đăng nhập.'); navigate('/login') }
     }}>
-      <Heading title="T?o m?t kh?u m?i" />
+      <Heading title="Tạo mật khẩu mới" />
       {error && <ErrorBanner message={error.message} />}
       <div className="space-y-6">
-        <div><PasswordInput label="M?t kh?u m?i" value={pw} onChange={setPw} autoComplete="new-password" /><PasswordStrength password={pw} /></div>
-        <div><PasswordInput label="Nh?p l?i m?t kh?u m?i" value={pw2} onChange={setPw2} autoComplete="new-password" error={pw2 && !match ? 'Hai m?t kh?u ch?a kh?p nhau.' : null} />{match && <p className="mt-1 flex items-center gap-1 text-caption text-success-700"><Check className="size-4" aria-hidden />Hai m?t kh?u kh?p nhau</p>}</div>
-        <Button type="submit" size="lg" full loading={loading} disabled={!match || !passwordChecks(pw).valid || !token}>??t l?i m?t kh?u</Button>
+        <div><PasswordInput label="Mật khẩu mới" value={pw} onChange={setPw} autoComplete="new-password" /><PasswordStrength password={pw} /></div>
+        <div><PasswordInput label="Nhập lại mật khẩu mới" value={pw2} onChange={setPw2} autoComplete="new-password" error={pw2 && !match ? 'Hai mật khẩu chưa khớp nhau.' : null} />{match && <p className="mt-1 flex items-center gap-1 text-caption text-success-700"><Check className="size-4" aria-hidden />Hai mật khẩu khớp nhau</p>}</div>
+        <Button type="submit" size="lg" full loading={loading} disabled={!match || !passwordChecks(pw).valid || !token}>Đặt lại mật khẩu</Button>
       </div>
     </form>
   )

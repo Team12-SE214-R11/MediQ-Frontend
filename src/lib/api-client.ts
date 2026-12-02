@@ -75,9 +75,12 @@ async function refreshAccessToken() {
   if (!refreshPromise) {
     refreshPromise = http.post<SessionResponse>('/auth/refresh', undefined, { skipAuthRefresh: true } as AxiosRequestConfig)
       .then((response) => applySessionToken(response.data))
-      .catch(() => {
-        clearSession()
-        return null
+      .catch((error: unknown) => {
+        if (error instanceof HttpApiError && (error.status === 401 || error.status === 403)) {
+          clearSession()
+          return null
+        }
+        throw error
       })
       .finally(() => { refreshPromise = null })
   }

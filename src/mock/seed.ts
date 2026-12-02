@@ -1,8 +1,7 @@
 import { placeholderImage } from '../lib/utils'
 import type { Account, Comment, Database, Post, Revision } from '../types'
 
-// Dữ liệu mẫu cho prototype. Mật khẩu dùng chung cho mọi tài khoản demo (xem README).
-export const DEMO_PASSWORD = 'MediQ@1234'
+// Tài khoản mẫu chỉ phục vụ hiển thị; xác thực sử dụng API, không kèm mật khẩu demo.
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
 const H = 60
@@ -21,7 +20,7 @@ function account(
     email: `${username}@example.com`,
     username,
     displayName,
-    password: DEMO_PASSWORD,
+    password: '',
     bio,
     avatar: null,
     role,

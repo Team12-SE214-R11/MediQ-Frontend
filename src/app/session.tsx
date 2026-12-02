@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
-import { apiClient, sessionRole, sessionToken } from '../lib/api-client'
-import { clearRemoteSession, hydrateRemoteUser } from '../mock/store'
+import { apiClient, HttpApiError, sessionRole, sessionToken } from '../lib/api-client'
+import { hydrateRemoteUser } from '../mock/store'
 import { useAuthStore } from '../store/auth'
 import type { Role } from '../types'
 
@@ -14,19 +14,14 @@ export function SessionBootstrap({ children }: { children: ReactNode }) {
     void (async () => {
       try {
         const token = await apiClient.refresh()
-        if (!token) {
-          useAuthStore.getState().clearSession()
-          clearRemoteSession()
-          return
-        }
-        try {
-          const profile = await apiClient.getMe()
-          // Refresh responses carry the role; fetch it from the lightweight JWT-free
-          // profile flag when available and default to the member role otherwise.
-          applySession(profile, sessionRole.get() ?? (profile.verifiedDoctor ? 'VERIFIED_DOCTOR' : 'NORMAL_USER'))
-        } catch {
+        if (!token) return
+        const profile = await apiClient.getMe()
+        // Vai trò được lấy từ phản hồi refresh; dùng trạng thái bác sĩ làm dự phòng.
+        applySession(profile, sessionRole.get() ?? (profile.verifiedDoctor ? 'VERIFIED_DOCTOR' : 'NORMAL_USER'))
+      } catch (error) {
+        // Lỗi mạng/5xx không chứng minh phiên đã hết hiệu lực.
+        if (error instanceof HttpApiError && (error.status === 401 || error.status === 403)) {
           sessionToken.clear()
-          clearRemoteSession()
         }
       } finally {
         useAuthStore.getState().finishInitialization()

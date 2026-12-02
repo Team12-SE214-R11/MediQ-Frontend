@@ -1,4 +1,4 @@
-﻿import { create } from 'zustand'
+import { create } from 'zustand'
 import type { PublicProfile } from '../lib/api-client'
 import type { Role } from '../types'
 
