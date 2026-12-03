@@ -40,6 +40,9 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      - name: Auth regression tests
+        run: pnpm test
+
       - name: Type-check and build
         run: pnpm build
 
