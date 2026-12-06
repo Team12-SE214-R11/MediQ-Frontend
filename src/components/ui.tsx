@@ -23,7 +23,7 @@ type Size = 'sm' | 'md' | 'lg'
 const VARIANT: Record<Variant, string> = {
   primary: 'bg-primary-700 text-white hover:bg-primary-600 active:bg-primary-800',
   // Secondary dùng teal-700 (5,47:1 với chữ trắng) theo quyết định ngày 17/11/2026.
-  secondary: 'bg-teal-700 text-white hover:bg-teal-800',
+  secondary: 'bg-teal-700 text-white hover:bg-teal-800 active:bg-teal-800',
   outline: 'border border-primary-700 text-primary-700 bg-white hover:bg-primary-50',
   danger: 'bg-danger-600 text-white hover:bg-danger-700',
   ghost: 'text-neutral-700 hover:bg-neutral-100',
@@ -70,7 +70,7 @@ export function IconButton({ label, className, children, ...rest }: ButtonHTMLAt
       aria-label={label}
       title={label}
       {...rest}
-      className={cn('inline-flex size-11 shrink-0 items-center justify-center rounded-md text-neutral-700 transition-colors duration-150 hover:bg-neutral-100 disabled:text-neutral-400', className)}
+      className={cn('touch-target inline-flex size-11 shrink-0 items-center justify-center rounded-md text-neutral-700 transition-colors duration-150 hover:bg-neutral-100 disabled:text-neutral-400', className)}
     >
       {children}
     </button>
@@ -377,13 +377,12 @@ export function useAction() {
 
 /** Giả lập thời gian tải dữ liệu lần đầu để hiển thị Skeleton. */
 export function useFakeLoading(key: string, ms = 450) {
-  const [loading, setLoading] = useState(true)
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
   useEffect(() => {
-    setLoading(true)
-    const t = setTimeout(() => setLoading(false), ms)
+    const t = setTimeout(() => setLoadedKey(key), ms)
     return () => clearTimeout(t)
   }, [key, ms])
-  return loading
+  return loadedKey !== key
 }
 
 // ---------- Display ----------
