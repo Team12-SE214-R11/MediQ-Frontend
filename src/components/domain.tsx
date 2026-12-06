@@ -36,7 +36,6 @@ import {
   displayNameOf,
   doctorProfileOf,
   hasDoctorAnswer,
-  isBookmarked,
   isVerifiedDoctor,
   myVote,
   scoreOf,
@@ -45,6 +44,8 @@ import {
 } from '../mock/store'
 import type { Account, Comment, Post, ReportTargetType } from '../types'
 import { Avatar, Badge, Button, IconButton, Modal, Textarea, type Tone, toast, useAction } from './ui'
+import { useBookmarkMutation, useBookmarkStatus } from '../hooks/use-bookmarks'
+import { useAuthStore } from '../store/auth'
 
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml)(?:;charset=[^;,]+)?(?:;base64|,)/i
 
@@ -127,7 +128,7 @@ export function DoctorBadge({ account, size = 'sm' }: { account?: Account; size?
           )}
           <p className="mt-3">Chứng chỉ hành nghề đã được Ban Quản trị MediQ thẩm định.</p>
         </div>
-        <Link to={`/doctor/${account!.username}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline" onClick={() => setOpen(false)}>
+        <Link to={`/doctor/${account!.id}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline" onClick={() => setOpen(false)}>
           Xem hồ sơ bác sĩ
         </Link>
       </Modal>
@@ -144,7 +145,7 @@ export function AuthorLine({ account, date, edited, size = 36 }: { account?: Acc
       <Avatar name={displayNameOf(account)} src={account?.avatar} size={size} ring={doctor} />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {deleted ? name : <Link to={doctor ? `/doctor/${account.username}` : `/users/${account.username}`} className="min-w-0 truncate hover:underline">{name}</Link>}
+          {deleted ? name : <Link to={doctor ? `/doctor/${account.id}` : `/users/${account.username}`} className="min-w-0 truncate hover:underline">{name}</Link>}
           <DoctorBadge account={account} />
         </div>
         <p className="text-caption text-neutral-500">
@@ -254,23 +255,19 @@ export function VoteControl({ targetType, targetId }: { targetType: 'article' | 
   )
 }
 
-export function BookmarkButton({ postId, compact }: { postId: string; compact?: boolean }) {
-  const db = useDb()
-  const me = useCurrentUser()
-  const saved = isBookmarked(db, me, postId)
+export function BookmarkButton({ postId, targetType, compact, initialBookmarked = false }: { postId: string; targetType: 'QUESTION' | 'ARTICLE'; compact?: boolean; initialBookmarked?: boolean }) {
+  const me = useAuthStore((state) => state.currentUser)
+  const mutation = useBookmarkMutation()
+  const { bookmarked: saved, pending } = useBookmarkStatus(targetType, postId, initialBookmarked)
   if (!me || me.role === 'ADMIN') return null
   const toggle = (e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    try {
-      toast.success(api.toggleBookmark(postId) ? 'Đã lưu vào bộ sưu tập' : 'Đã bỏ lưu')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không thể lưu.')
-    }
+    mutation.mutate({ targetType, targetId: postId, bookmarked: !saved })
   }
   const Icon = saved ? BookmarkCheck : Bookmark
   return (
-    <button type="button" onClick={toggle} aria-pressed={saved} aria-label={saved ? 'Bỏ lưu' : 'Lưu'}
+    <button type="button" onClick={toggle} disabled={pending} aria-busy={pending} aria-pressed={saved} aria-label={saved ? 'Bỏ lưu' : 'Lưu'}
       className={cn('inline-flex h-11 items-center gap-2 rounded-md px-2 text-body-md font-semibold transition-colors duration-150 hover:bg-neutral-100', saved ? 'text-badge-gold-dark' : 'text-neutral-700')}>
       <Icon className="size-5" aria-hidden />
       {!compact && (saved ? 'Đã lưu' : 'Lưu')}
@@ -289,7 +286,7 @@ export function QuestionCard({ post, compact }: { post: Post; compact?: boolean 
     <article className={cn('group relative rounded-lg border border-neutral-200 bg-white p-4 shadow-sm transition-shadow duration-150 focus-within:border-primary-200 hover:border-primary-200 hover:shadow-md md:p-6', answered && 'border-l-4 border-l-teal-600')}>
       <div className="relative z-10 flex items-start justify-between gap-3">
         <AuthorLine account={author} date={post.createdAt} edited={!!post.editedAt} />
-        <BookmarkButton postId={post.id} compact />
+        <BookmarkButton postId={post.id} targetType="QUESTION" compact />
       </div>
       {answered && (
         <p className="mt-3">

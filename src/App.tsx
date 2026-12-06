@@ -1,6 +1,6 @@
 import { Outlet, Route, Routes } from 'react-router'
 import { Toaster } from './components/ui'
-import { AdminLayout, AppLayout, AuthLayout, ForbiddenPage, GuestOnly, NotFoundPage, RequireAuth, SuspendedPage } from './layouts'
+import { AdminLayout, AppLayout, AuthLayout, ForbiddenPage, GuestOnly, NotFoundPage, RequireAuth, RequireRole, SuspendedPage } from './layouts'
 import { AccountsPage, AdminDashboardPage, AdminSecurityPage, AdminTagsPage, AuditLogPage, ReportsQueuePage, VerificationDetailPage, VerificationQueuePage } from './pages/admin'
 import { ForgotPasswordPage, LoginPage, RegisterPage, TwoFactorPage, VerifyPendingPage, VerifySuccessPage } from './pages/auth'
 import { ApplyVerificationPage, VerificationStatusPage } from './pages/dv'
@@ -42,7 +42,7 @@ export function App() {
         </Route>
         <Route path="/suspended" element={<SuspendedPage />} />
 
-        <Route element={<AppLayout />}>
+        <Route element={<RequireAuth><AppLayout /></RequireAuth>}>
           {/* Normal User và Verified Doctor; Admin bị chuyển về cổng quản trị (BR-03) */}
           <Route element={<Member />}>
             <Route path="/" element={<FeedPage />} />
@@ -60,19 +60,20 @@ export function App() {
             <Route path="/doctor-verification/status" element={<VerificationStatusPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
           </Route>
-          <Route path="/articles/new" element={<RequireAuth roles={['VERIFIED_DOCTOR']} memberOnly><PostFormPage kind="article" mode="create" /></RequireAuth>} />
+          <Route path="/articles/new" element={<RequireRole roles={['VERIFIED_DOCTOR']}><PostFormPage kind="article" mode="create" /></RequireRole>} />
           {/* Trang chi tiết: Admin mở được ở chế độ chỉ đọc qua liên kết kiểm duyệt */}
           <Route element={<Authed />}>
             <Route path="/questions/:id" element={<PostDetailPage kind="question" />} />
             <Route path="/articles/:id" element={<PostDetailPage kind="article" />} />
             <Route path="/users/:username" element={<UserProfilePage />} />
-            <Route path="/doctor/:username" element={<DoctorProfilePage />} />
+            <Route path="/doctor/:userId" element={<DoctorProfilePage />} />
+            <Route path="/doctors/:userId" element={<DoctorProfilePage />} />
             <Route path="/403" element={<ForbiddenPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Route>
 
-        <Route path="/admin" element={<RequireAuth roles={['ADMIN']}><AdminLayout /></RequireAuth>}>
+        <Route path="/admin" element={<RequireRole roles={['ADMIN']}><AdminLayout /></RequireRole>}>
           <Route index element={<AdminDashboardPage />} />
           <Route path="verifications" element={<VerificationQueuePage />} />
           <Route path="verifications/:id" element={<VerificationDetailPage />} />

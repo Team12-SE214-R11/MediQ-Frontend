@@ -59,7 +59,7 @@ export function VerificationStatusView() {
             </InfoBox>
           </div>
         )}
-        {v.status === 'APPROVED' && <div className="mt-6"><InfoBox icon={<ShieldCheck />}>Tài khoản của bạn đã có huy hiệu Bác sĩ xác minh. <Link to={`/doctor/${me.username}`} className="font-semibold text-primary-500 underline">Xem hồ sơ bác sĩ</Link></InfoBox></div>}
+        {v.status === 'APPROVED' && <div className="mt-6"><InfoBox icon={<ShieldCheck />}>Tài khoản của bạn đã có huy hiệu Bác sĩ xác minh. <Link to={`/doctor/${me.id}`} className="font-semibold text-primary-500 underline">Xem hồ sơ bác sĩ</Link></InfoBox></div>}
         <h2 className="mt-6 text-h4 font-semibold">Thông tin đã khai báo</h2>
         <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
           {rows.map(([k, val]) => <div key={k}><dt className="text-body-md text-neutral-500">{k}</dt><dd className="text-body-md font-semibold break-words">{val}</dd></div>)}

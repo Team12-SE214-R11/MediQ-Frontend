@@ -60,7 +60,7 @@ export function PostDetailView({ kind }: { kind: PostKind }) {
           {/* Câu hỏi không có vote, chỉ Lưu và Báo cáo (BR-18). */}
           <div className="mt-4 flex flex-wrap items-center gap-x-2 border-t border-neutral-200 pt-2">
             {kind === 'article' && <VoteControl targetType="article" targetId={post.id} />}
-            <BookmarkButton postId={post.id} />
+            <BookmarkButton postId={post.id} targetType={post.kind === 'article' ? 'ARTICLE' : 'QUESTION'} />
             <RevisionButton targetType="post" targetId={post.id} label="Lịch sử chỉnh sửa" diff={kind === 'article'} />
             <OwnerActions post={post} />
             {me?.id !== post.authorId && <ReportButton targetType={kind} targetId={post.id} />}
@@ -89,7 +89,7 @@ export function PostDetailView({ kind }: { kind: PostKind }) {
         <div className="fixed inset-x-0 bottom-0 z-[100] flex items-center justify-between border-t border-neutral-200 bg-white px-2 py-1 md:hidden">
           <VoteControl targetType="article" targetId={post.id} />
           <a href="#discussion-title" className="inline-flex h-11 items-center gap-2 px-2 text-body-md font-semibold text-neutral-700"><MessageSquare className="size-5" aria-hidden />{commentCount}</a>
-          <BookmarkButton postId={post.id} />
+          <BookmarkButton postId={post.id} targetType={post.kind === 'article' ? 'ARTICLE' : 'QUESTION'} />
         </div>
       )}
     </div>

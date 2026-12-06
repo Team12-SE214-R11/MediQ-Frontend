@@ -1,15 +1,18 @@
-import { BookmarkX, Copy, Fingerprint, Lock, Pencil, Plus, Settings, ShieldCheck, Trash2 } from 'lucide-react'
+import { Copy, Fingerprint, Lock, Pencil, Plus, Settings, ShieldCheck, Trash2 } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
-import { ArticleCard, Disclaimer, DoctorBadge, QuestionCard, ReportButton } from '../components/domain'
-import { Avatar, Badge, Breadcrumb, Button, Card, EmptyState, ErrorBanner, InfoBox, Modal, SkeletonList, TextInput, Textarea, toast, useAction, useFakeLoading } from '../components/ui'
+import { Disclaimer, DoctorBadge, ReportButton } from '../components/domain'
+import { Avatar, Badge, Breadcrumb, Button, Card, ErrorBanner, InfoBox, Modal, TextInput, Textarea, toast, useAction } from '../components/ui'
 import { NotFoundPage } from '../layouts'
 import { PasswordInput, PasswordStrength } from './auth'
-import { LIMITS, cn, formatDate, maskEmail, maskLicense, passwordChecks, readImageFile, timeAgo } from '../lib/utils'
-import { api, clearRemoteSession, doctorProfileOf, isVerifiedDoctor, scoreOf, useCurrentUser, useDb } from '../mock/store'
+import { LIMITS, cn, formatDate, maskEmail, passwordChecks, readImageFile } from '../lib/utils'
+import { clearRemoteSession, doctorProfileOf, isVerifiedDoctor, useCurrentUser, useDb } from '../mock/store'
 import { applySession } from '../app/session'
 import { apiClient, fromBase64Url, sessionToken, toBase64Url, type PasskeySummary, type RegisterPasskeyOptions } from '../lib/api-client'
+
+export { SavedPage } from './saved'
+export { DoctorProfilePage } from './doctor-profile'
 
 const NARROW = 'mx-auto max-w-[845px]'
 
@@ -51,7 +54,7 @@ export function UserProfilePage() {
         <h2 className="mt-6 text-h4 font-semibold">Giới thiệu</h2>
         <p className="mt-2 text-body-lg break-words whitespace-pre-line text-neutral-700">{account.bio || 'Chưa có giới thiệu.'}</p>
         {profile && (doctor || mine) && (profile.visible || mine) && (
-          <Link to={`/doctor/${account.username}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline">Xem hồ sơ chuyên môn của bác sĩ →</Link>
+          <Link to={`/doctor/${account.id}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline">Xem hồ sơ chuyên môn của bác sĩ →</Link>
         )}
         {mine && !doctor && (
           <div className="mt-6">
@@ -140,126 +143,6 @@ export function EditProfilePage() {
         <Button type="submit" size="lg" className="md:h-10" loading={loading}>Lưu thay đổi</Button>
       </div>
     </form>
-  )
-}
-
-// ---------- WF-USR-03 ----------
-export function SavedPage() {
-  const db = useDb()
-  const me = useCurrentUser()!
-  const loading = useFakeLoading('saved')
-  const [shown, setShown] = useState<number>(LIMITS.feedPage)
-  const bookmarks = db.bookmarks.filter((b) => b.accountId === me.id)
-  return (
-    <div className={NARROW}>
-      <Breadcrumb items={['Hồ sơ của tôi', 'Đã lưu']} />
-      <h1 className="text-h2 text-primary-900 md:text-h1">Đã lưu ({bookmarks.length})</h1>
-      <p className="mt-1 mb-4 text-body-md text-neutral-700">Sắp xếp: mới lưu nhất trước</p>
-      {loading ? <SkeletonList /> : bookmarks.length === 0 ? (
-        <EmptyState icon={<BookmarkX />} title="Chưa lưu nội dung nào" description="Bấm Lưu trên câu hỏi hoặc bài viết để xem lại tại đây." action={<Link to="/" className="font-semibold text-primary-500 underline">Khám phá câu hỏi</Link>} />
-      ) : (
-        <div className="space-y-3 md:space-y-4">
-          {bookmarks.slice(0, shown).map((b) => {
-            const post = db.posts.find((p) => p.id === b.postId)
-            return (
-              <div key={b.postId}>
-                <p className="mb-1 text-caption text-neutral-700">Đã lưu {timeAgo(b.createdAt).toLowerCase()}</p>
-                {post && post.status === 'ACTIVE' ? (post.kind === 'question' ? <QuestionCard post={post} compact /> : <ArticleCard post={post} row />) : (
-                  <Card className="flex items-center justify-between gap-3 text-neutral-500">
-                    <p className="text-body-md">[Nội dung đã bị xoá] — Nội dung này không còn khả dụng.</p>
-                    <Button variant="outline" size="sm" onClick={() => api.toggleBookmark(b.postId)}>Bỏ lưu</Button>
-                  </Card>
-                )}
-              </div>
-            )
-          })}
-          {bookmarks.length > shown && <div className="text-center"><Button variant="outline" onClick={() => setShown((s) => s + LIMITS.feedPage)}>Xem thêm</Button></div>}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ---------- WF-USR-04 ----------
-export function DoctorProfilePage() {
-  const { username } = useParams()
-  const db = useDb()
-  const me = useCurrentUser()!
-  const navigate = useNavigate()
-  const account = db.accounts.find((a) => a.username === username && a.status !== 'DELETED')
-  const profile = account && doctorProfileOf(db, account.id)
-  const [currentYear] = useState(() => new Date().getFullYear())
-  if (!account || !profile) return <NotFoundPage />
-  const mine = account.id === me.id
-  // Hồ sơ đang ẩn chỉ chủ sở hữu và Admin xem được.
-  if (!profile.visible && !mine && me.role !== 'ADMIN') return <NotFoundPage />
-  const verified = isVerifiedDoctor(account) && !profile.revoked
-  const articles = db.posts.filter((p) => p.kind === 'article' && p.authorId === account.id && p.status === 'ACTIVE')
-  const years = currentYear - profile.startYear
-  const rows: Array<[string, string]> = [
-    ['Chức danh', profile.title], ['Chuyên khoa', profile.specialty], ['Nơi công tác', profile.workplace],
-    ['Kinh nghiệm', `${years} năm (hành nghề từ ${profile.startYear})`], ['Số giấy phép', maskLicense(profile.license)], ['Bài viết', `${articles.length} bài chuyên môn`],
-  ]
-  return (
-    <div className={NARROW}>
-      <Breadcrumb items={['Trang chủ', 'Bác sĩ', account.displayName]} />
-      <Card>
-        <div className="flex flex-col items-center gap-4 text-center md:flex-row md:items-start md:text-left">
-          <Avatar name={account.displayName} src={account.avatar} size={120} ring={verified} />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-center gap-3 md:justify-start">
-              <h1 className="text-h3 break-words text-neutral-950 md:text-h2">{account.displayName}</h1>
-              {verified ? <DoctorBadge account={account} size="lg" /> : <Badge>Không còn được xác minh</Badge>}
-            </div>
-            <p className="mt-1 text-body-md text-neutral-700">@{account.username}</p>
-            <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 text-left md:grid-cols-2">
-              {rows.map(([k, v]) => (
-                <div key={k}><dt className="text-body-md text-neutral-500">{k}</dt><dd className={cn('text-body-md font-semibold text-neutral-900', k === 'Số giấy phép' && 'font-mono')}>{v}</dd></div>
-              ))}
-            </dl>
-          </div>
-          {!mine && <ReportButton targetType="account" targetId={account.id} />}
-        </div>
-        {!verified && <div className="mt-4"><InfoBox>Hồ sơ chuyên môn được giữ lại để tham khảo; bác sĩ này hiện không còn được MediQ xác minh. Các bài viết đã đăng trước đây vẫn được giữ nguyên.</InfoBox></div>}
-      </Card>
-
-      {mine && (
-        <Card className="mt-4 border-primary-200">
-          <h2 className="text-h4 font-semibold">Quản lý hồ sơ bác sĩ <span className="text-body-md font-normal text-neutral-700">(chỉ bạn thấy)</span></h2>
-          <label className="mt-3 flex min-h-11 cursor-pointer items-center justify-between gap-4 text-body-md">
-            <span>Hiển thị công khai hồ sơ này</span>
-            <input type="checkbox" role="switch" checked={profile.visible} onChange={(e) => { api.setDoctorProfileVisible(e.target.checked); toast.success(e.target.checked ? 'Hồ sơ bác sĩ đang hiển thị công khai' : 'Đã ẩn hồ sơ bác sĩ') }} className="size-6 accent-primary-700" />
-          </label>
-          <div className="mt-3 flex flex-col gap-3 md:flex-row">
-            <Button variant="outline" onClick={() => navigate('/profile/edit')}>Sửa giới thiệu</Button>
-            <Button variant="outline" onClick={() => navigate('/doctor-verification/apply')}>Nộp hồ sơ cập nhật thông tin chuyên môn</Button>
-          </div>
-        </Card>
-      )}
-
-      <section className="mt-6">
-        <h2 className="text-h3">Giới thiệu</h2>
-        <p className="mt-2 text-body-lg break-words whitespace-pre-line text-neutral-700">{account.bio || 'Chưa có giới thiệu.'}</p>
-      </section>
-      <section className="mt-6">
-        <h2 className="text-h3">Bài viết chuyên môn ({articles.length})</h2>
-        <ul className="mt-3 divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 bg-white">
-          {articles.length === 0 && <li className="p-6 text-center text-body-md text-neutral-700">Chưa có bài viết nào.</li>}
-          {articles.map((p) => {
-            const s = scoreOf(db, 'article', p.id)
-            return (
-              <li key={p.id}>
-                <Link to={`/articles/${p.id}`} className="block p-4 hover:bg-neutral-100">
-                  <span className="flex items-start justify-between gap-3"><span className="text-body-lg font-semibold text-neutral-900">{p.title}</span><span className="shrink-0 text-body-md tabular-nums text-neutral-700">+{s.up} / -{s.down}</span></span>
-                  <span className="mt-1 block text-caption text-neutral-700">Xuất bản {formatDate(p.createdAt)}{p.editedAt && ` · Cập nhật lần cuối ${formatDate(p.editedAt)}`}</span>
-                </Link>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
-      <div className="mt-6"><Disclaimer /></div>
-    </div>
   )
 }
 

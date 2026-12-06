@@ -31,7 +31,7 @@ import { DoctorBadge } from './components/domain'
 import { Footer } from './components/footer'
 import { Avatar, Button, Drawer, IconButton, Modal } from './components/ui'
 import { NotificationItem } from './features/notifications/NotificationItem'
-import { cn, formatDate } from './lib/utils'
+import { cn } from './lib/utils'
 import { api, unreadCount, useCurrentUser, useDb, useStore } from './mock/store'
 import { apiClient } from './lib/api-client'
 import { useAuthStore } from './store/auth'
@@ -50,22 +50,37 @@ export function Logo({ dark }: { dark?: boolean }) {
 // ---------- Guards ----------
 /** Guest không xem công khai: mọi màn nội dung chuyển về /login?redirect=… (quyết định 17/11/2026, theo SRS). */
 export function RequireAuth({ children, roles, memberOnly }: { children: ReactNode; roles?: Role[]; memberOnly?: boolean }) {
-  const me = useCurrentUser()
+  const me = useAuthStore((state) => state.currentUser)
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const isInitializing = useAuthStore((state) => state.isInitializing)
+  const suspensionDetected = useAuthStore((state) => state.suspensionDetected)
   const loc = useLocation()
-  if (isInitializing) return <div className="grid min-h-screen place-items-center" role="status" aria-label="Đang khôi phục phiên đăng nhập"><span className="size-8 animate-spin rounded-full border-4 border-primary-200 border-t-primary-700" /></div>
-  if (!me) return <Navigate to={`/login?redirect=${encodeURIComponent(loc.pathname + loc.search)}`} replace />
+  if (isInitializing) return <SessionLoading />
+  if (suspensionDetected) return <Navigate to="/suspended" replace />
+  if (!isAuthenticated || !me) return <Navigate to={`/login?redirect=${encodeURIComponent(loc.pathname + loc.search + loc.hash)}`} replace />
   if (me.status === 'SUSPENDED') return <Navigate to="/suspended" replace />
+  if (roles && !roles.includes(me.role)) return <Navigate to="/403" replace state={{ from: loc.pathname }} />
   // BR-03: Admin không duyệt feed / tìm kiếm, chỉ mở chi tiết qua liên kết kiểm duyệt.
   if (memberOnly && me.role === 'ADMIN') return <Navigate to="/admin" replace />
-  if (roles && !roles.includes(me.role)) return <Navigate to="/403" replace state={{ from: loc.pathname }} />
   return children
 }
 
+export function RequireRole({ children, roles }: { children: ReactNode; roles: Role[] }) {
+  return <RequireAuth roles={roles}>{children}</RequireAuth>
+}
+
+function SessionLoading() {
+  return <div className="grid min-h-screen place-items-center" role="status" aria-label="Đang khôi phục phiên đăng nhập"><span className="size-8 animate-spin rounded-full border-4 border-primary-200 border-t-primary-700" /></div>
+}
+
 export function GuestOnly({ children }: { children: ReactNode }) {
-  const me = useCurrentUser()
-  const [params] = useSearchParams()
-  if (me && me.status !== 'SUSPENDED') return <Navigate to={params.get('redirect') ?? (me.role === 'ADMIN' ? '/admin' : '/')} replace />
+  const me = useAuthStore((state) => state.currentUser)
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const isInitializing = useAuthStore((state) => state.isInitializing)
+  const suspensionDetected = useAuthStore((state) => state.suspensionDetected)
+  if (isInitializing) return <SessionLoading />
+  if (suspensionDetected) return <Navigate to="/suspended" replace />
+  if (isAuthenticated && me) return <Navigate to={me.status === 'SUSPENDED' ? '/suspended' : me.role === 'ADMIN' ? '/admin' : '/'} replace />
   return children
 }
 
@@ -184,7 +199,7 @@ function BellButton({ popover }: { popover: boolean }) {
 function useLogout() {
   const navigate = useNavigate()
   return () => {
-    void apiClient.logout().finally(() => {
+    void apiClient.logout().catch(() => undefined).finally(() => {
       clearRemoteSession()
       navigate('/login')
     })
@@ -200,7 +215,7 @@ function UserMenuItems({ onPick }: { onPick: () => void }) {
       <li><Link to="/profile" className={item}><User className="size-5" />Hồ sơ cá nhân</Link></li>
       <li><Link to="/profile/saved" className={item}><Bookmark className="size-5" />Đã lưu</Link></li>
       {me.role === 'VERIFIED_DOCTOR'
-        ? <li><Link to={`/doctor/${me.username}`} className={item}><ShieldCheck className="size-5" />Hồ sơ bác sĩ</Link></li>
+        ? <li><Link to={`/doctor/${me.id}`} className={item}><ShieldCheck className="size-5" />Hồ sơ bác sĩ</Link></li>
         : <li><Link to="/doctor-verification/status" className={item}><ShieldCheck className="size-5" />Xác minh bác sĩ</Link></li>}
       <li><Link to="/settings/security" className={item}><Settings className="size-5" />Cài đặt & Bảo mật</Link></li>
       <li className="border-t border-neutral-200"><button type="button" className={item} onClick={logout}><LogOut className="size-5" />Đăng xuất</button></li>
@@ -420,7 +435,7 @@ export function NotFoundPage() {
 }
 
 export function ForbiddenPage() {
-  const me = useCurrentUser()
+  const me = useAuthStore((state) => state.currentUser)
   const navigate = useNavigate()
   return (
     <Centered icon={<ShieldAlert />} title="Bạn không có quyền truy cập">
@@ -434,18 +449,35 @@ export function ForbiddenPage() {
 }
 
 export function SuspendedPage() {
-  const me = useCurrentUser()
+  const me = useAuthStore((state) => state.currentUser)
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const isInitializing = useAuthStore((state) => state.isInitializing)
+  const suspensionDetected = useAuthStore((state) => state.suspensionDetected)
+  const clearSession = useAuthStore((state) => state.clearSession)
+  const navigate = useNavigate()
   const logout = useLogout()
-  if (!me || me.status !== 'SUSPENDED') return <Navigate to="/login" replace />
+  if (isInitializing) return <SessionLoading />
+  if (!suspensionDetected) {
+    if (!isAuthenticated || !me) return <Navigate to="/login" replace />
+    if (me.status !== 'SUSPENDED') return <Navigate to={me.role === 'ADMIN' ? '/admin' : '/'} replace />
+  }
+  const leave = () => {
+    if (isAuthenticated) logout()
+    else {
+      clearSession()
+      clearRemoteSession()
+      navigate('/login', { replace: true })
+    }
+  }
   return (
     <div className="min-h-dvh bg-neutral-50 py-12">
       <Centered icon={<ShieldAlert />} title="Tài khoản đang bị tạm khoá">
         <div className="rounded-md bg-danger-100 p-4 text-left text-danger-700">
-          <p><span className="font-semibold">Lý do:</span> {me.suspendReason}</p>
-          <p className="mt-1"><span className="font-semibold">Thời hạn:</span> {me.suspendedUntil ? `đến hết ngày ${formatDate(me.suspendedUntil)}` : 'vô thời hạn'}</p>
+          <p>Tài khoản của bạn đang bị tạm khoá theo quyết định quản trị.</p>
+          <p className="mt-1">Vui lòng liên hệ hỗ trợ để biết lý do và thời hạn cụ thể.</p>
         </div>
         <p>Trong thời gian này bạn không thể đọc hay đăng nội dung. Nếu cho rằng có nhầm lẫn, hãy gửi khiếu nại tới <span className="font-semibold">support@mediq.example</span>.</p>
-        <Button variant="outline" onClick={logout}>Đăng xuất</Button>
+        <Button variant="outline" onClick={leave}>{isAuthenticated ? 'Đăng xuất' : 'Quay lại đăng nhập'}</Button>
       </Centered>
     </div>
   )

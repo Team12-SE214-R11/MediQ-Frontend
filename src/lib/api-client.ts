@@ -25,6 +25,7 @@ export class HttpApiError extends Error {
 
 type ErrorBody = { code?: string; message?: string; errors?: ApiErrorDetail[] }
 type SessionResponse = components['schemas']['SessionResponse']
+type SessionRequestConfig = AxiosRequestConfig & { _retry?: boolean; skipAuthRefresh?: boolean; _sessionVersion?: number }
 type PendingTwoFactorResponse = components['schemas']['PendingTwoFactorResponse']
 export type PublicProfile = components['schemas']['PublicProfile']
 export type AdminProfile = components['schemas']['AdminProfile']
@@ -55,30 +56,36 @@ export const sessionToken = {
 }
 export const sessionRole = { get: () => useAuthStore.getState().currentRole }
 
-function applySessionToken(session: SessionResponse) {
-  useAuthStore.getState().setAccessToken(session.accessToken, session.role)
+function applySessionToken(session: SessionResponse, preserveSessionVersion = false) {
+  useAuthStore.getState().setAccessToken(session.accessToken, session.role, preserveSessionVersion)
   return session.accessToken
 }
 
 function toApiError(error: AxiosError<ErrorBody>) {
+  if (!error.response) return new HttpApiError(0, 'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.', 'NETWORK_ERROR')
   const body = error.response?.data
   const detail = body?.errors?.[0]
-  return new HttpApiError(error.response?.status ?? 0, detail?.message ?? body?.message ?? error.message, detail?.code ?? body?.code, body?.errors ?? [])
+  return new HttpApiError(error.response?.status ?? 0, detail?.message ?? body?.message ?? error.message, body?.code ?? detail?.code, body?.errors ?? [])
 }
 
 http.interceptors.request.use((config) => {
-  const accessToken = useAuthStore.getState().accessToken
+  const { accessToken, sessionVersion } = useAuthStore.getState()
+  const sessionConfig = config as SessionRequestConfig
+  sessionConfig._sessionVersion = sessionVersion
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`
   return config
 })
 
 async function refreshAccessToken() {
   if (!refreshPromise) {
+    const sessionVersion = useAuthStore.getState().sessionVersion
     refreshPromise = http.post<SessionResponse>('/auth/refresh', undefined, { skipAuthRefresh: true } as AxiosRequestConfig)
-      .then((response) => applySessionToken(response.data))
+      // Không khôi phục phiên cũ nếu đã đăng xuất/đăng nhập phiên khác trong lúc chờ.
+      .then((response) => useAuthStore.getState().sessionVersion === sessionVersion ? applySessionToken(response.data, true) : null)
       .catch((error: unknown) => {
-        if (error instanceof HttpApiError && (error.status === 401 || error.status === 403)) {
-          clearSession()
+        if (error instanceof HttpApiError && error.status === 403 && error.code === 'ACCOUNT_SUSPENDED' && useAuthStore.getState().suspensionDetected) return null
+        if (error instanceof HttpApiError && useAuthStore.getState().sessionVersion === sessionVersion && (error.status === 401 || error.status === 403)) {
+          if (!(error.status === 403 && error.code === 'ACCOUNT_SUSPENDED')) clearSession()
           return null
         }
         throw error
@@ -91,9 +98,22 @@ async function refreshAccessToken() {
 http.interceptors.response.use(
   (response) => response,
   async (error: AxiosError<ErrorBody>) => {
-    const config = error.config as (AxiosRequestConfig & { _retry?: boolean; skipAuthRefresh?: boolean }) | undefined
+    const apiError = toApiError(error)
+    const config = error.config as SessionRequestConfig | undefined
+    // Phản hồi của phiên cũ không được đăng xuất hoặc khoá phiên đăng nhập mới.
+    if (config?._sessionVersion !== undefined && config._sessionVersion !== useAuthStore.getState().sessionVersion) throw apiError
+    if (apiError.status === 403 && apiError.code === 'ACCOUNT_SUSPENDED') {
+      useAuthStore.getState().markSuspended()
+      clearRemoteSession()
+      throw apiError
+    }
+    if (apiError.status === 401 && apiError.code === 'TOKEN_REVOKED') {
+      clearSession()
+      throw apiError
+    }
     if (error.response?.status !== 401 || !config || config._retry || config.skipAuthRefresh || config.url?.includes('/auth/refresh') || !useAuthStore.getState().accessToken) throw toApiError(error)
     config._retry = true
+    if (config.headers?.Authorization !== `Bearer ${useAuthStore.getState().accessToken}`) return http(config)
     if (!await refreshAccessToken()) throw toApiError(error)
     return http(config)
   },
@@ -108,6 +128,8 @@ async function request<T>(config: AxiosRequestConfig) {
     throw toApiError(error as AxiosError<ErrorBody>)
   }
 }
+
+export { request as apiRequest }
 
 export const apiClient = {
   register: (input: { email: string; username: string; displayName: string; password: string }) => request<components['schemas']['MessageResponse']>({ method: 'POST', url: '/auth/register', data: input }),
