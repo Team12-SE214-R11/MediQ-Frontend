@@ -849,11 +849,13 @@ export function OwnerActions({ post }: { post: Post }) {
   const me = useCurrentUser()
   const navigate = useNavigate()
   const { run, loading } = useAction()
+  const [confirmOpen, setConfirmOpen] = useState(false)
   if (me?.id !== post.authorId) return null
   const base = post.kind === 'question' ? '/questions' : '/articles'
+  const noun = post.kind === 'question' ? 'câu hỏi' : 'bài viết'
   const remove = async () => {
-    if (!window.confirm('Xoá nội dung này? Mọi bình luận và ảnh liên quan cũng sẽ bị xoá và không thể khôi phục.')) return
     const ok = await run(() => call(() => { api.deletePost(post.id); return true }))
+    setConfirmOpen(false)
     if (ok) {
       toast.success('Đã xoá nội dung')
       navigate(post.kind === 'question' ? '/' : '/articles')
@@ -862,7 +864,11 @@ export function OwnerActions({ post }: { post: Post }) {
   return (
     <>
       <Link to={`${base}/${post.id}/edit`} className="inline-flex h-11 items-center gap-2 rounded-md px-2 text-body-md font-semibold text-neutral-700 hover:bg-neutral-100"><Pencil className="size-5" aria-hidden />Sửa</Link>
-      <Button variant="ghost" className="h-11 px-2 text-danger-700" loading={loading} icon={<Trash2 className="size-5" />} onClick={remove}>Xoá</Button>
+      <Button variant="ghost" className="h-11 px-2 text-danger-700" icon={<Trash2 className="size-5" />} onClick={() => setConfirmOpen(true)}>Xoá</Button>
+      <Modal open={confirmOpen} onClose={() => setConfirmOpen(false)} title={`Xoá ${noun}?`} tone="danger" size="sm"
+        footer={<><Button variant="outline" onClick={() => setConfirmOpen(false)}>Huỷ</Button><Button variant="danger" loading={loading} onClick={remove}>Xoá {noun}</Button></>}>
+        <p className="text-body-md text-neutral-700">Mọi bình luận và ảnh liên quan cũng sẽ bị xoá và không thể khôi phục.</p>
+      </Modal>
     </>
   )
 }
