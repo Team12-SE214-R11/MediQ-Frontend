@@ -198,7 +198,8 @@ export function MarkdownEditor({
 
       <div
         className={cn(
-          'overflow-hidden rounded-md border bg-white transition-colors duration-150',
+          // overflow-clip, không phải hidden: hidden biến khung thành vùng cuộn và làm thanh sticky bên trong bị đẩy xuống che ô nhập.
+          'overflow-clip rounded-md border bg-white transition-colors duration-150',
           error ? 'border-danger-600' : dragOver ? 'border-primary-500 ring-3 ring-primary-500/15' : 'border-neutral-500',
         )}
       >
