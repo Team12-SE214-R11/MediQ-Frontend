@@ -27,6 +27,7 @@ type ErrorBody = { code?: string; message?: string; errors?: ApiErrorDetail[] }
 type SessionResponse = components['schemas']['SessionResponse']
 type PendingTwoFactorResponse = components['schemas']['PendingTwoFactorResponse']
 export type PublicProfile = components['schemas']['PublicProfile']
+export type AdminProfile = components['schemas']['AdminProfile']
 export type PasskeySummary = components['schemas']['PasskeySummary']
 export type RegisterPasskeyOptions = components['schemas']['RegisterPasskeyOptions']
 export type AttestationCredential = components['schemas']['AttestationCredential']
@@ -132,6 +133,7 @@ export const apiClient = {
     return token
   },
   getMe: () => request<PublicProfile>({ method: 'GET', url: '/users/me' }),
+  getAdminMe: () => request<AdminProfile>({ method: 'GET', url: '/admin/me' }),
   updateMe: (input: { displayName: string; bio?: string }) => request<PublicProfile>({ method: 'PATCH', url: '/users/me', data: input }),
   uploadAvatar: (file: File) => {
     const form = new FormData()

@@ -5,7 +5,7 @@ import { Button, ErrorBanner, IconButton, InfoBox, TextInput, toast, useAction }
 import { LIMITS, cn, maskEmail, passwordChecks } from '../lib/utils'
 import { useStore, clearRemoteSession } from '../mock/store'
 import { apiClient, fromBase64Url, toBase64Url } from '../lib/api-client'
-import { applySession } from '../app/session'
+import { applySession, loadProfile } from '../app/session'
 
 function Heading({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
@@ -211,7 +211,7 @@ export function LoginPage() {
       navigate(`/login/2fa${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ''}`)
       return
     }
-    const profile = await run(() => apiClient.getMe(), { silent: true })
+    const profile = await run(() => loadProfile(result.role), { silent: true })
     if (!profile) return
     applySession(profile, result.role)
     navigate(result.role === 'ADMIN' ? '/admin' : (redirect ?? '/'), { replace: true })
@@ -306,7 +306,7 @@ export function TwoFactorPage() {
     if (!pending) return
     const result = await run(() => apiClient.verifyTwoFactor(pending, code), { silent: true })
     if (result) {
-      const profile = await run(() => apiClient.getMe(), { silent: true })
+      const profile = await run(() => loadProfile(result.role), { silent: true })
       if (!profile) return
       applySession(profile, result.role)
       navigate(result.role === 'ADMIN' ? '/admin' : (params.get('redirect') ?? '/'), { replace: true })
