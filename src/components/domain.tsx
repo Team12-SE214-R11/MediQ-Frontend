@@ -24,9 +24,10 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import { Link, useNavigate } from 'react-router'
-import { LIMITS, cn, excerpt, formatDateTime, maskLicense, readImageFile, timeAgo } from '../lib/utils'
+import remarkGfm from 'remark-gfm'
+import { LIMITS, cn, excerpt, formatDateTime, maskLicense, readImageFile, readingMinutes, timeAgo } from '../lib/utils'
 import {
   accountById,
   activeComments,
@@ -45,10 +46,32 @@ import {
 import type { Account, Comment, Post, ReportTargetType } from '../types'
 import { Avatar, Badge, Button, IconButton, Modal, Textarea, type Tone, toast, useAction } from './ui'
 
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml)(?:;charset=[^;,]+)?(?:;base64|,)/i
+
+function safeMarkdownUrl(url: string, key: string): string {
+  if (key === 'src') {
+    const trimmed = url.trim()
+    if (trimmed.startsWith('blob:') || SAFE_DATA_IMAGE_RE.test(trimmed)) return trimmed
+  }
+  return defaultUrlTransform(url)
+}
+
 export function Markdown({ children }: { children: string }) {
   return (
     <div className="prose-mediq text-body-lg">
-      <ReactMarkdown>{children}</ReactMarkdown>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        urlTransform={safeMarkdownUrl}
+        components={{
+          table: ({ children: tableChildren, ...props }) => (
+            <div className="overflow-x-auto">
+              <table {...props}>{tableChildren}</table>
+            </div>
+          ),
+        }}
+      >
+        {children}
+      </ReactMarkdown>
     </div>
   )
 }
@@ -288,10 +311,6 @@ export function QuestionCard({ post, compact }: { post: Post; compact?: boolean 
       </div>
     </article>
   )
-}
-
-export function readingMinutes(body: string) {
-  return Math.max(1, Math.round(body.split(/\s+/).length / 200))
 }
 
 export function ArticleCard({ post, row }: { post: Post; row?: boolean }) {
@@ -719,6 +738,7 @@ function CommentItem({ comment, all, level }: { comment: Comment; all: Comment[]
   const [draft, setDraft] = useState(comment.body)
   const [menu, setMenu] = useState(false)
   const [reporting, setReporting] = useState(false)
+  const [confirmDel, setConfirmDel] = useState(false)
   const { run, loading } = useAction()
   const mine = me?.id === comment.authorId
   const canInteract = !!me && me.role !== 'ADMIN'
@@ -731,8 +751,8 @@ function CommentItem({ comment, all, level }: { comment: Comment; all: Comment[]
     }
   }
   const remove = async () => {
-    if (!window.confirm('Xoá bình luận này và mọi trả lời bên dưới?')) return
     const ok = await run(() => call(() => { api.deleteComment(comment.id); return true }))
+    setConfirmDel(false)
     if (ok) toast.success('Đã xoá bình luận')
   }
 
@@ -753,7 +773,7 @@ function CommentItem({ comment, all, level }: { comment: Comment; all: Comment[]
               {menu && (
                 <ul className="absolute right-0 z-[500] w-48 rounded-md border border-neutral-200 bg-white py-1 shadow-md" onClick={() => setMenu(false)}>
                   {mine && <li><button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md hover:bg-neutral-100" onClick={() => { setDraft(comment.body); setEditing(true) }}><Pencil className="size-4" />Chỉnh sửa</button></li>}
-                  {mine && <li><button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md text-danger-700 hover:bg-neutral-100" onClick={remove}><Trash2 className="size-4" />Xoá</button></li>}
+                  {mine && <li><button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md text-danger-700 hover:bg-neutral-100" onClick={() => setConfirmDel(true)}><Trash2 className="size-4" />Xoá</button></li>}
                   {!mine && me?.role !== 'ADMIN' && <li><button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md hover:bg-neutral-100" onClick={() => setReporting(true)}><Flag className="size-4" />Báo cáo</button></li>}
                 </ul>
               )}
@@ -784,6 +804,10 @@ function CommentItem({ comment, all, level }: { comment: Comment; all: Comment[]
           <AdminRemoveButton targetType="comment" targetId={comment.id} />
         </div>
         <ReportButton targetType="comment" targetId={comment.id} noTrigger controlledOpen={reporting} onControlledClose={() => setReporting(false)} />
+        <Modal open={confirmDel} onClose={() => setConfirmDel(false)} title="Xoá bình luận?" tone="danger" size="sm"
+          footer={<><Button variant="outline" onClick={() => setConfirmDel(false)}>Huỷ</Button><Button variant="danger" loading={loading} onClick={remove}>Xoá bình luận</Button></>}>
+          <p className="text-body-md text-neutral-700">Bình luận này và mọi trả lời bên dưới sẽ bị xoá và không thể khôi phục.</p>
+        </Modal>
         {replying && <div className="mt-3"><CommentComposer postId={comment.postId} parentId={comment.id} onDone={() => setReplying(false)} autoFocus /></div>}
       </div>
       {replies.length > 0 && (
@@ -830,11 +854,13 @@ export function OwnerActions({ post }: { post: Post }) {
   const me = useCurrentUser()
   const navigate = useNavigate()
   const { run, loading } = useAction()
+  const [confirmOpen, setConfirmOpen] = useState(false)
   if (me?.id !== post.authorId) return null
   const base = post.kind === 'question' ? '/questions' : '/articles'
+  const noun = post.kind === 'question' ? 'câu hỏi' : 'bài viết'
   const remove = async () => {
-    if (!window.confirm('Xoá nội dung này? Mọi bình luận và ảnh liên quan cũng sẽ bị xoá và không thể khôi phục.')) return
     const ok = await run(() => call(() => { api.deletePost(post.id); return true }))
+    setConfirmOpen(false)
     if (ok) {
       toast.success('Đã xoá nội dung')
       navigate(post.kind === 'question' ? '/' : '/articles')
@@ -843,7 +869,11 @@ export function OwnerActions({ post }: { post: Post }) {
   return (
     <>
       <Link to={`${base}/${post.id}/edit`} className="inline-flex h-11 items-center gap-2 rounded-md px-2 text-body-md font-semibold text-neutral-700 hover:bg-neutral-100"><Pencil className="size-5" aria-hidden />Sửa</Link>
-      <Button variant="ghost" className="h-11 px-2 text-danger-700" loading={loading} icon={<Trash2 className="size-5" />} onClick={remove}>Xoá</Button>
+      <Button variant="ghost" className="h-11 px-2 text-danger-700" icon={<Trash2 className="size-5" />} onClick={() => setConfirmOpen(true)}>Xoá</Button>
+      <Modal open={confirmOpen} onClose={() => setConfirmOpen(false)} title={`Xoá ${noun}?`} tone="danger" size="sm"
+        footer={<><Button variant="outline" onClick={() => setConfirmOpen(false)}>Huỷ</Button><Button variant="danger" loading={loading} onClick={remove}>Xoá {noun}</Button></>}>
+        <p className="text-body-md text-neutral-700">Mọi bình luận và ảnh liên quan cũng sẽ bị xoá và không thể khôi phục.</p>
+      </Modal>
     </>
   )
 }

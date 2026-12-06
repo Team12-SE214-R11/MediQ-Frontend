@@ -188,13 +188,14 @@ export function DoctorProfilePage() {
   const navigate = useNavigate()
   const account = db.accounts.find((a) => a.username === username && a.status !== 'DELETED')
   const profile = account && doctorProfileOf(db, account.id)
+  const [currentYear] = useState(() => new Date().getFullYear())
   if (!account || !profile) return <NotFoundPage />
   const mine = account.id === me.id
   // Hồ sơ đang ẩn chỉ chủ sở hữu và Admin xem được.
   if (!profile.visible && !mine && me.role !== 'ADMIN') return <NotFoundPage />
   const verified = isVerifiedDoctor(account) && !profile.revoked
   const articles = db.posts.filter((p) => p.kind === 'article' && p.authorId === account.id && p.status === 'ACTIVE')
-  const years = new Date().getFullYear() - profile.startYear
+  const years = currentYear - profile.startYear
   const rows: Array<[string, string]> = [
     ['Chức danh', profile.title], ['Chuyên khoa', profile.specialty], ['Nơi công tác', profile.workplace],
     ['Kinh nghiệm', `${years} năm (hành nghề từ ${profile.startYear})`], ['Số giấy phép', maskLicense(profile.license)], ['Bài viết', `${articles.length} bài chuyên môn`],
@@ -290,6 +291,7 @@ export function SecurityPage() {
   const [delPw, setDelPw] = useState('')
   const twofa = useAction()
   const passkeyAction = useAction()
+  const [passkeyToDelete, setPasskeyToDelete] = useState<PasskeySummary | null>(null)
   const pwAction = useAction()
   const [curPw, setCurPw] = useState('')
   const [newPw, setNewPw] = useState('')
@@ -382,11 +384,11 @@ export function SecurityPage() {
     }
   }
   const removePasskey = async (passkey: PasskeySummary) => {
-    if (!window.confirm(`Xoá Passkey "${passkey.name}"?`)) return
     const removed = await passkeyAction.run(async () => {
       await apiClient.deletePasskey(passkey.id)
       return true
     }, { silent: true })
+    setPasskeyToDelete(null)
     if (removed) {
       setPasskeys((current) => current.filter((item) => item.id !== passkey.id))
       toast.success('Đã xoá Passkey')
@@ -466,7 +468,7 @@ export function SecurityPage() {
                   <span className="flex items-center gap-3 text-body-md"><Fingerprint className="size-5 text-primary-700" aria-hidden /><span><span className="font-semibold">{p.name}</span><span className="block text-caption text-neutral-700">Tạo {formatDate(p.createdAt)}{p.lastUsedAt && ` · Dùng gần nhất ${formatDate(p.lastUsedAt)}`}</span></span></span>
                   <span className="flex gap-1">
                     <Button variant="ghost" size="sm" disabled={passkeyAction.loading} onClick={() => void renamePasskey(p)}>Đổi tên</Button>
-                    <Button variant="ghost" size="sm" disabled={passkeyAction.loading} className="text-danger-700" icon={<Trash2 className="size-4" />} onClick={() => void removePasskey(p)}>Xoá</Button>
+                    <Button variant="ghost" size="sm" disabled={passkeyAction.loading} className="text-danger-700" icon={<Trash2 className="size-4" />} onClick={() => setPasskeyToDelete(p)}>Xoá</Button>
                   </span>
                 </li>
               ))}
@@ -483,6 +485,11 @@ export function SecurityPage() {
           </Card>
         </div>
       </div>
+
+      <Modal open={passkeyToDelete !== null} onClose={() => setPasskeyToDelete(null)} title="Xoá Passkey?" tone="danger" size="sm"
+        footer={<><Button variant="outline" onClick={() => setPasskeyToDelete(null)}>Huỷ</Button><Button variant="danger" loading={passkeyAction.loading} onClick={() => passkeyToDelete && void removePasskey(passkeyToDelete)}>Xoá Passkey</Button></>}>
+        <p className="text-body-md text-neutral-700">Passkey "{passkeyToDelete?.name}" sẽ bị xoá khỏi tài khoản. Bạn không thể dùng nó để đăng nhập nữa.</p>
+      </Modal>
 
       <Modal open={del} onClose={() => setDel(false)} title="Xoá vĩnh viễn tài khoản?" tone="danger"
         footer={<><Button variant="outline" onClick={() => setDel(false)}>Huỷ</Button><Button variant="danger" loading={remove.loading} disabled={!delPw} onClick={deleteAccount}>Tôi hiểu, xoá tài khoản</Button></>}>

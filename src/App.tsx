@@ -1,122 +1,89 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { Outlet, Route, Routes } from 'react-router'
+import { Toaster } from './components/ui'
+import { AdminLayout, AppLayout, AuthLayout, ForbiddenPage, GuestOnly, NotFoundPage, RequireAuth, SuspendedPage } from './layouts'
+import { AccountsPage, AdminDashboardPage, AdminSecurityPage, AdminTagsPage, AuditLogPage, ReportsQueuePage, VerificationDetailPage, VerificationQueuePage } from './pages/admin'
+import { ForgotPasswordPage, LoginPage, RegisterPage, TwoFactorPage, VerifyPendingPage, VerifySuccessPage } from './pages/auth'
+import { ApplyVerificationPage, VerificationStatusPage } from './pages/dv'
+import { ArticlesFeedPage, FeedPage, SearchPage, TagsPage } from './pages/feed'
+import { NotificationsPage } from './pages/notifications'
+import { PostDetailPage, PostFormPage } from './pages/posts'
+import { DoctorProfilePage, EditProfilePage, SavedPage, SecurityPage, UserProfilePage } from './pages/profile'
 
-function App() {
-  const [count, setCount] = useState(0)
-
+function Member() {
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    <RequireAuth memberOnly>
+      <Outlet />
+    </RequireAuth>
   )
 }
 
-export default App
+function Authed() {
+  return (
+    <RequireAuth>
+      <Outlet />
+    </RequireAuth>
+  )
+}
+
+// Route theo bảng URL của Sitemap (mục IV) và Screen Inventory.
+export function App() {
+  return (
+    <>
+      <Routes>
+        {/* Nhóm xác thực: phần duy nhất Guest truy cập được */}
+        <Route element={<GuestOnly><AuthLayout /></GuestOnly>}>
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/verify-email-pending" element={<VerifyPendingPage />} />
+          <Route path="/verify-email" element={<VerifyPendingPage />} />
+          <Route path="/verify-email-success" element={<VerifySuccessPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/login/2fa" element={<TwoFactorPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        </Route>
+        <Route path="/suspended" element={<SuspendedPage />} />
+
+        <Route element={<AppLayout />}>
+          {/* Normal User và Verified Doctor; Admin bị chuyển về cổng quản trị (BR-03) */}
+          <Route element={<Member />}>
+            <Route path="/" element={<FeedPage />} />
+            <Route path="/articles" element={<ArticlesFeedPage />} />
+            <Route path="/search" element={<SearchPage />} />
+            <Route path="/tags" element={<TagsPage />} />
+            <Route path="/questions/new" element={<PostFormPage kind="question" mode="create" />} />
+            <Route path="/questions/:id/edit" element={<PostFormPage kind="question" mode="edit" />} />
+            <Route path="/articles/:id/edit" element={<PostFormPage kind="article" mode="edit" />} />
+            <Route path="/profile" element={<UserProfilePage />} />
+            <Route path="/profile/edit" element={<EditProfilePage />} />
+            <Route path="/profile/saved" element={<SavedPage />} />
+            <Route path="/settings/security" element={<SecurityPage />} />
+            <Route path="/doctor-verification/apply" element={<ApplyVerificationPage />} />
+            <Route path="/doctor-verification/status" element={<VerificationStatusPage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
+          </Route>
+          <Route path="/articles/new" element={<RequireAuth roles={['VERIFIED_DOCTOR']} memberOnly><PostFormPage kind="article" mode="create" /></RequireAuth>} />
+          {/* Trang chi tiết: Admin mở được ở chế độ chỉ đọc qua liên kết kiểm duyệt */}
+          <Route element={<Authed />}>
+            <Route path="/questions/:id" element={<PostDetailPage kind="question" />} />
+            <Route path="/articles/:id" element={<PostDetailPage kind="article" />} />
+            <Route path="/users/:username" element={<UserProfilePage />} />
+            <Route path="/doctor/:username" element={<DoctorProfilePage />} />
+            <Route path="/403" element={<ForbiddenPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Route>
+
+        <Route path="/admin" element={<RequireAuth roles={['ADMIN']}><AdminLayout /></RequireAuth>}>
+          <Route index element={<AdminDashboardPage />} />
+          <Route path="verifications" element={<VerificationQueuePage />} />
+          <Route path="verifications/:id" element={<VerificationDetailPage />} />
+          <Route path="reports" element={<ReportsQueuePage />} />
+          <Route path="accounts" element={<AccountsPage />} />
+          <Route path="tags" element={<AdminTagsPage />} />
+          <Route path="audit-logs" element={<AuditLogPage />} />
+          <Route path="security" element={<AdminSecurityPage />} />
+        </Route>
+      </Routes>
+      <Toaster />
+    </>
+  )
+}

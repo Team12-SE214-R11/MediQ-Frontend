@@ -30,7 +30,7 @@ import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchPar
 import { DoctorBadge } from './components/domain'
 import { Footer } from './components/footer'
 import { Avatar, Button, Drawer, IconButton, Modal } from './components/ui'
-import { NotificationItem } from './pages/notifications'
+import { NotificationItem } from './features/notifications/NotificationItem'
 import { cn, formatDate } from './lib/utils'
 import { api, unreadCount, useCurrentUser, useDb, useStore } from './mock/store'
 import { apiClient } from './lib/api-client'
