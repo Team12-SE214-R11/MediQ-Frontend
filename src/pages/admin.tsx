@@ -182,8 +182,8 @@ export function VerificationDetailPage() {
   if (!v) return <NotFoundPage />
   const a = accountById(db, v.accountId)
   const info: Array<[string, ReactNode]> = [
-    ['Số CCHN', <span className="font-mono">{v.license}</span>], ['Chuyên khoa', v.specialty], ['Chức danh', v.title], ['Nơi công tác', v.workplace], ['Năm bắt đầu', v.startYear],
-    ['Tài khoản', <span className="flex items-center gap-2">@{a?.username} <StatusBadge status={a?.status ?? 'DELETED'} /></span>], ['Consent công khai', 'Đã đồng ý'],
+    ['Số CCHN', <span key="license" className="font-mono">{v.license}</span>], ['Chuyên khoa', v.specialty], ['Chức danh', v.title], ['Nơi công tác', v.workplace], ['Năm bắt đầu', v.startYear],
+    ['Tài khoản', <span key="account" className="flex items-center gap-2">@{a?.username} <StatusBadge status={a?.status ?? 'DELETED'} /></span>], ['Consent công khai', 'Đã đồng ý'],
   ]
   const act = async (fn: () => void, message: string) => {
     const ok = await run(() => call(() => { fn(); return true }), { silent: true })
@@ -388,11 +388,12 @@ export function AccountsPage() {
   const [suspendId, setSuspendId] = useState<string | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
   const { run } = useAction()
+  const [nowMs] = useState(() => Date.now())
   const rows = db.accounts.filter((a) => a.status !== 'DELETED' && (!role || a.role === role) && (!status || a.status === status) && (!q || [a.username, a.email, a.displayName].some((s) => s.toLowerCase().includes(q.toLowerCase()))))
   const paged = usePaged(rows)
   const suspending = db.accounts.find((a) => a.id === suspendId)
   const detail = db.accounts.find((a) => a.id === detailId)
-  const daysLeft = (a: Account) => (a.suspendedUntil ? `Còn ${Math.max(1, Math.ceil((new Date(a.suspendedUntil).getTime() - Date.now()) / 86_400_000))} ngày` : 'Vô thời hạn')
+  const daysLeft = (a: Account) => (a.suspendedUntil ? `Còn ${Math.max(1, Math.ceil((new Date(a.suspendedUntil).getTime() - nowMs) / 86_400_000))} ngày` : 'Vô thời hạn')
   const unsuspend = (a: Account) => run(() => call(() => { api.unsuspend(a.id); toast.success(`Đã mở khoá @${a.username}`) }))
   return (
     <>

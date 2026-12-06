@@ -188,13 +188,14 @@ export function DoctorProfilePage() {
   const navigate = useNavigate()
   const account = db.accounts.find((a) => a.username === username && a.status !== 'DELETED')
   const profile = account && doctorProfileOf(db, account.id)
+  const [currentYear] = useState(() => new Date().getFullYear())
   if (!account || !profile) return <NotFoundPage />
   const mine = account.id === me.id
   // Hồ sơ đang ẩn chỉ chủ sở hữu và Admin xem được.
   if (!profile.visible && !mine && me.role !== 'ADMIN') return <NotFoundPage />
   const verified = isVerifiedDoctor(account) && !profile.revoked
   const articles = db.posts.filter((p) => p.kind === 'article' && p.authorId === account.id && p.status === 'ACTIVE')
-  const years = new Date().getFullYear() - profile.startYear
+  const years = currentYear - profile.startYear
   const rows: Array<[string, string]> = [
     ['Chức danh', profile.title], ['Chuyên khoa', profile.specialty], ['Nơi công tác', profile.workplace],
     ['Kinh nghiệm', `${years} năm (hành nghề từ ${profile.startYear})`], ['Số giấy phép', maskLicense(profile.license)], ['Bài viết', `${articles.length} bài chuyên môn`],
