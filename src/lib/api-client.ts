@@ -1,5 +1,5 @@
-import axios, { AxiosError, type AxiosRequestConfig, type AxiosResponse } from 'axios'
-import type { components } from '../api/generated'
+import axios, { AxiosError, type AxiosProgressEvent, type AxiosRequestConfig, type AxiosResponse } from 'axios'
+import type { components, operations } from '../api/generated'
 import { clearRemoteSession } from '../mock/store'
 import { useAuthStore } from '../store/auth'
 
@@ -9,13 +9,24 @@ export class HttpApiError extends Error {
   status: number
   code: string
   errors: ApiErrorDetail[]
+  topCode?: string
+  details?: Record<string, unknown> | null
 
-  constructor(status: number, message: string, code = 'REQUEST_FAILED', errors: ApiErrorDetail[] = []) {
+  constructor(
+    status: number,
+    message: string,
+    code = 'REQUEST_FAILED',
+    errors: ApiErrorDetail[] = [],
+    topCode?: string,
+    details?: Record<string, unknown> | null,
+  ) {
     super(message)
     this.name = 'HttpApiError'
     this.status = status
     this.code = code
     this.errors = errors
+    this.topCode = topCode ?? code
+    this.details = details ?? null
   }
 
   fieldError(field: string) {
@@ -23,7 +34,7 @@ export class HttpApiError extends Error {
   }
 }
 
-type ErrorBody = { code?: string; message?: string; errors?: ApiErrorDetail[] }
+type ErrorBody = { code?: string; message?: string; errors?: ApiErrorDetail[]; details?: Record<string, unknown> | null }
 type SessionResponse = components['schemas']['SessionResponse']
 type PendingTwoFactorResponse = components['schemas']['PendingTwoFactorResponse']
 export type PublicProfile = components['schemas']['PublicProfile']
@@ -37,6 +48,58 @@ export type TwoFactorResponse =
   | { action: 'ENABLE'; twoFactorEnabled: true; message: string }
   | { action: 'DISABLE'; twoFactorEnabled: false; message: string }
 export type SessionResult = SessionResponse | PendingTwoFactorResponse
+
+// openapi-typescript intersects `allOf: [CursorPaginationResponse | PaginationResponse, { items: Item[] }]`
+// with `items: Record<string, never>[]`. Strip the string/number index signature from each item and
+// replace `items` so pages and mutations share the exact OpenAPI item shape without `Record<string, never>`.
+type CleanItem<T> = {
+  [K in keyof T as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: T[K]
+}
+type CleanPage<T extends { items: unknown[] }> = Omit<T, 'items'> & {
+  items: Array<CleanItem<T['items'][number]>>
+}
+
+export type AuthorSummary = components['schemas']['AuthorSummary']
+export type TagSummary = components['schemas']['TagSummary']
+export type ImageInfo = components['schemas']['ImageInfo']
+export type QuestionFeedResponse = CleanPage<operations['listQuestions']['responses'][200]['content']['application/json']>
+export type QuestionFeedItem = QuestionFeedResponse['items'][number]
+export type QuestionDetail = operations['getQuestionById']['responses'][200]['content']['application/json']
+export type ArticleFeedResponse = CleanPage<operations['listArticles']['responses'][200]['content']['application/json']>
+export type ArticleFeedItem = ArticleFeedResponse['items'][number]
+export type ArticleDetail = operations['getArticleById']['responses'][200]['content']['application/json']
+export type TagListResponse = CleanPage<operations['listTags']['responses'][200]['content']['application/json']>
+export type TagListItem = TagListResponse['items'][number]
+export type TagContentsResponse = CleanPage<operations['getContentsByTag']['responses'][200]['content']['application/json']>
+export type TagContentItem = TagContentsResponse['items'][number]
+export type RevisionListResponse = CleanPage<operations['listRevisions']['responses'][200]['content']['application/json']>
+export type RevisionItem = RevisionListResponse['items'][number]
+export type CommentListResponse = CleanPage<operations['listRootComments']['responses'][200]['content']['application/json']>
+export type CommentDto = CommentListResponse['items'][number]
+export type ReplyListResponse = CleanPage<operations['listCommentReplies']['responses'][200]['content']['application/json']>
+export type ReplyDto = ReplyListResponse['items'][number]
+export type VoteState = 'UPVOTE' | 'DOWNVOTE' | 'NONE'
+export type VoteResult = operations['voteComment']['responses'][200]['content']['application/json']
+export type BookmarkToggleResult = operations['toggleBookmark']['responses'][200]['content']['application/json']
+export type GlobalSearchParams = operations['globalSearch']['parameters']['query']
+export type GlobalSearchResponse = CleanPage<operations['globalSearch']['responses'][200]['content']['application/json']>
+export type GlobalSearchItem = GlobalSearchResponse['items'][number]
+export type OwnVerificationStatus = components['schemas']['OwnVerificationStatus']
+export type VerificationHistoryPage = components['schemas']['VerificationHistoryPage']
+export type VerificationHistoryEntry = components['schemas']['VerificationHistoryEntry']
+export type SubmissionResult = components['schemas']['SubmissionResult']
+export type DoctorPublicProfile = components['schemas']['DoctorProfile']
+export type LicenseFileDto = components['schemas']['LicenseFile']
+
+export type VerificationSubmitInput = {
+  licenseNumber: string
+  specialty: string
+  professionalTitle: string
+  workplace: string
+  practiceStartYear: number
+  consentAccepted: true
+  certificateFiles: File[]
+}
 
 const apiBaseUrl = import.meta.env.VITE_API_URL ?? '/api/v1'
 const http = axios.create({ baseURL: apiBaseUrl, withCredentials: true, headers: { 'Content-Type': 'application/json' } })
@@ -63,12 +126,23 @@ function applySessionToken(session: SessionResponse) {
 function toApiError(error: AxiosError<ErrorBody>) {
   const body = error.response?.data
   const detail = body?.errors?.[0]
-  return new HttpApiError(error.response?.status ?? 0, detail?.message ?? body?.message ?? error.message, detail?.code ?? body?.code, body?.errors ?? [])
+  return new HttpApiError(
+    error.response?.status ?? 0,
+    detail?.message ?? body?.message ?? error.message,
+    detail?.code ?? body?.code,
+    body?.errors ?? [],
+    body?.code,
+    body?.details,
+  )
 }
 
 http.interceptors.request.use((config) => {
   const accessToken = useAuthStore.getState().accessToken
   if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`
+  // Let Axios/browser set the multipart boundary when sending FormData; guard typeof FormData for node:vm unit tests.
+  if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+    delete config.headers['Content-Type']
+  }
   return config
 })
 
@@ -107,6 +181,29 @@ async function request<T>(config: AxiosRequestConfig) {
     if (error instanceof HttpApiError) throw error
     throw toApiError(error as AxiosError<ErrorBody>)
   }
+}
+
+function makeProgressHandler(onProgress?: (percent: number) => void) {
+  if (!onProgress) return undefined
+  return (event: AxiosProgressEvent) => {
+    if (!event.total) return
+    const percent = Math.min(100, Math.max(0, Math.round((event.loaded / event.total) * 100)))
+    onProgress(percent)
+  }
+}
+
+function buildVerificationFormData(input: VerificationSubmitInput) {
+  const form = new FormData()
+  form.append('licenseNumber', input.licenseNumber.trim())
+  form.append('specialty', input.specialty.trim())
+  form.append('professionalTitle', input.professionalTitle.trim())
+  form.append('workplace', input.workplace.trim())
+  form.append('practiceStartYear', String(input.practiceStartYear))
+  form.append('consentAccepted', String(input.consentAccepted))
+  for (const file of input.certificateFiles) {
+    form.append('certificateFiles', file)
+  }
+  return form
 }
 
 export const apiClient = {
@@ -155,6 +252,105 @@ export const apiClient = {
     applySessionToken(result)
     return result
   },
+
+  // Media (API-SOC-24)
+  uploadImage: (file: File, onProgress?: (percent: number) => void) => {
+    const form = new FormData()
+    form.append('file', file)
+    return request<ImageInfo>({
+      method: 'POST',
+      url: '/images',
+      data: form,
+      onUploadProgress: makeProgressHandler(onProgress),
+    })
+  },
+
+  // Questions (API-SOC-01..05)
+  listQuestions: (params?: operations['listQuestions']['parameters']['query']) =>
+    request<QuestionFeedResponse>({ method: 'GET', url: '/questions', params }),
+  getQuestion: (questionId: string) =>
+    request<QuestionDetail>({ method: 'GET', url: `/questions/${encodeURIComponent(questionId)}` }),
+  createQuestion: (input: operations['createQuestion']['requestBody']['content']['application/json']) =>
+    request<QuestionDetail>({ method: 'POST', url: '/questions', data: input }),
+  editQuestion: (questionId: string, input: operations['editQuestion']['requestBody']['content']['application/json']) =>
+    request<QuestionDetail>({ method: 'PUT', url: `/questions/${encodeURIComponent(questionId)}`, data: input }),
+  deleteQuestion: (questionId: string) =>
+    request<void>({ method: 'DELETE', url: `/questions/${encodeURIComponent(questionId)}` }),
+
+  // Articles (API-SOC-06..10)
+  listArticles: (params?: operations['listArticles']['parameters']['query']) =>
+    request<ArticleFeedResponse>({ method: 'GET', url: '/articles', params }),
+  getArticle: (articleId: string) =>
+    request<ArticleDetail>({ method: 'GET', url: `/articles/${encodeURIComponent(articleId)}` }),
+  createArticle: (input: operations['createArticle']['requestBody']['content']['application/json']) =>
+    request<ArticleDetail>({ method: 'POST', url: '/articles', data: input }),
+  editArticle: (articleId: string, input: operations['editArticle']['requestBody']['content']['application/json']) =>
+    request<ArticleDetail>({ method: 'PUT', url: `/articles/${encodeURIComponent(articleId)}`, data: input }),
+  deleteArticle: (articleId: string) =>
+    request<void>({ method: 'DELETE', url: `/articles/${encodeURIComponent(articleId)}` }),
+
+  // Tags & Revisions (API-SOC-11, 17, 23)
+  listTags: (params?: operations['listTags']['parameters']['query']) =>
+    request<TagListResponse>({ method: 'GET', url: '/tags', params }),
+  getContentsByTag: (tagId: string, params?: operations['getContentsByTag']['parameters']['query']) =>
+    request<TagContentsResponse>({ method: 'GET', url: `/tags/${encodeURIComponent(tagId)}/contents`, params }),
+  listRevisions: (params: operations['listRevisions']['parameters']['query']) =>
+    request<RevisionListResponse>({ method: 'GET', url: '/revisions', params }),
+
+  // Comments & Replies (API-SOC-12..16, 25)
+  listRootComments: (params: operations['listRootComments']['parameters']['query']) =>
+    request<CommentListResponse>({ method: 'GET', url: '/comments', params }),
+  createComment: (input: operations['createComment']['requestBody']['content']['application/json']) =>
+    request<CommentDto>({ method: 'POST', url: '/comments', data: input }),
+  editComment: (commentId: string, input: operations['editComment']['requestBody']['content']['application/json']) =>
+    request<CommentDto>({ method: 'PUT', url: `/comments/${encodeURIComponent(commentId)}`, data: input }),
+  deleteComment: (commentId: string) =>
+    request<void>({ method: 'DELETE', url: `/comments/${encodeURIComponent(commentId)}` }),
+  listCommentReplies: (commentId: string, params?: operations['listCommentReplies']['parameters']['query']) =>
+    request<ReplyListResponse>({ method: 'GET', url: `/comments/${encodeURIComponent(commentId)}/replies`, params }),
+  replyToComment: (commentId: string, input: operations['replyToComment']['requestBody']['content']['application/json']) =>
+    request<ReplyDto>({ method: 'POST', url: `/comments/${encodeURIComponent(commentId)}/replies`, data: input }),
+
+  // Votes & Bookmarks (API-SOC-18..20)
+  voteArticle: (articleId: string, state: VoteState) =>
+    request<VoteResult>({ method: 'PUT', url: `/articles/${encodeURIComponent(articleId)}/vote`, data: { state } }),
+  voteComment: (commentId: string, state: VoteState) =>
+    request<VoteResult>({ method: 'PUT', url: `/comments/${encodeURIComponent(commentId)}/vote`, data: { state } }),
+  toggleBookmark: (input: operations['toggleBookmark']['requestBody']['content']['application/json']) =>
+    request<BookmarkToggleResult>({ method: 'PUT', url: '/bookmarks', data: input }),
+
+  // Global Search (API-SOC-22)
+  globalSearch: (params: operations['globalSearch']['parameters']['query']) =>
+    request<GlobalSearchResponse>({ method: 'GET', url: '/search', params }),
+
+  // Doctor Verification (API-DV-01..05, API-DV-11)
+  submitVerification: (input: VerificationSubmitInput, onProgress?: (percent: number) => void) =>
+    request<SubmissionResult>({
+      method: 'POST',
+      url: '/verification-requests',
+      data: buildVerificationFormData(input),
+      onUploadProgress: makeProgressHandler(onProgress),
+    }),
+  resubmitVerification: (input: VerificationSubmitInput, onProgress?: (percent: number) => void) =>
+    request<SubmissionResult>({
+      method: 'POST',
+      url: '/verification-requests/resubmissions',
+      data: buildVerificationFormData(input),
+      onUploadProgress: makeProgressHandler(onProgress),
+    }),
+  updateVerification: (input: VerificationSubmitInput, onProgress?: (percent: number) => void) =>
+    request<SubmissionResult>({
+      method: 'POST',
+      url: '/verification-requests/updates',
+      data: buildVerificationFormData(input),
+      onUploadProgress: makeProgressHandler(onProgress),
+    }),
+  getVerificationStatus: () =>
+    request<OwnVerificationStatus>({ method: 'GET', url: '/verification-requests/status' }),
+  getVerificationHistory: (params?: operations['getVerificationHistory']['parameters']['query']) =>
+    request<VerificationHistoryPage>({ method: 'GET', url: '/verification-requests/history', params }),
+  getDoctorProfile: (userId: string) =>
+    request<DoctorPublicProfile>({ method: 'GET', url: `/doctors/${encodeURIComponent(userId)}` }),
 }
 
 export function toBase64Url(value: ArrayBuffer) {
