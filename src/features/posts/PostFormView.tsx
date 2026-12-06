@@ -186,7 +186,7 @@ export function PostFormView({ kind, mode }: { kind: PostKind; mode: 'create' | 
 
       {/* Desktop: hàng nút canh phải. Mobile: thanh hành động dính đáy, chia 1 : 2. */}
       <div className="fixed inset-x-0 bottom-0 z-[100] flex gap-3 border-t border-neutral-200 bg-white p-3 md:static md:mt-6 md:justify-end md:border-0 md:bg-transparent md:p-0">
-        <Button variant="danger" size="lg" className="flex-1 md:h-10 md:flex-none md:px-4 md:text-body-md" onClick={cancel}>Huỷ</Button>
+        <Button variant="danger-outline" size="lg" className="flex-1 md:h-10 md:flex-none md:px-4 md:text-body-md" onClick={cancel}>Huỷ</Button>
         <Button variant="outline" size="lg" className="flex-1 md:h-10 md:flex-none md:px-4 md:text-body-md" onClick={() => setPreview(true)}>Xem trước</Button>
         <Button type="submit" size="lg" loading={loading} className="flex-[2] md:h-10 md:flex-none md:px-4 md:text-body-md">
           {existing ? 'Lưu thay đổi' : L.submit}

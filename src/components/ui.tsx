@@ -17,7 +17,7 @@ import { ApiError } from '../mock/store'
 import { HttpApiError } from '../lib/api-client'
 
 // ---------- Button ----------
-type Variant = 'primary' | 'secondary' | 'outline' | 'danger' | 'ghost'
+type Variant = 'primary' | 'secondary' | 'outline' | 'danger' | 'danger-outline' | 'ghost'
 type Size = 'sm' | 'md' | 'lg'
 
 const VARIANT: Record<Variant, string> = {
@@ -26,6 +26,7 @@ const VARIANT: Record<Variant, string> = {
   secondary: 'bg-teal-700 text-white hover:bg-teal-800 active:bg-teal-800',
   outline: 'border border-primary-700 text-primary-700 bg-white hover:bg-primary-50',
   danger: 'bg-danger-600 text-white hover:bg-danger-700',
+  'danger-outline': 'border border-danger-600 text-danger-700 bg-white hover:bg-danger-100',
   ghost: 'text-neutral-700 hover:bg-neutral-100',
 }
 const SIZE: Record<Size, string> = {
