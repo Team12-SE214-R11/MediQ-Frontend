@@ -738,6 +738,7 @@ function CommentItem({ comment, all, level }: { comment: Comment; all: Comment[]
   const [draft, setDraft] = useState(comment.body)
   const [menu, setMenu] = useState(false)
   const [reporting, setReporting] = useState(false)
+  const [confirmDel, setConfirmDel] = useState(false)
   const { run, loading } = useAction()
   const mine = me?.id === comment.authorId
   const canInteract = !!me && me.role !== 'ADMIN'
@@ -750,8 +751,8 @@ function CommentItem({ comment, all, level }: { comment: Comment; all: Comment[]
     }
   }
   const remove = async () => {
-    if (!window.confirm('Xoá bình luận này và mọi trả lời bên dưới?')) return
     const ok = await run(() => call(() => { api.deleteComment(comment.id); return true }))
+    setConfirmDel(false)
     if (ok) toast.success('Đã xoá bình luận')
   }
 
@@ -772,7 +773,7 @@ function CommentItem({ comment, all, level }: { comment: Comment; all: Comment[]
               {menu && (
                 <ul className="absolute right-0 z-[500] w-48 rounded-md border border-neutral-200 bg-white py-1 shadow-md" onClick={() => setMenu(false)}>
                   {mine && <li><button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md hover:bg-neutral-100" onClick={() => { setDraft(comment.body); setEditing(true) }}><Pencil className="size-4" />Chỉnh sửa</button></li>}
-                  {mine && <li><button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md text-danger-700 hover:bg-neutral-100" onClick={remove}><Trash2 className="size-4" />Xoá</button></li>}
+                  {mine && <li><button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md text-danger-700 hover:bg-neutral-100" onClick={() => setConfirmDel(true)}><Trash2 className="size-4" />Xoá</button></li>}
                   {!mine && me?.role !== 'ADMIN' && <li><button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md hover:bg-neutral-100" onClick={() => setReporting(true)}><Flag className="size-4" />Báo cáo</button></li>}
                 </ul>
               )}
@@ -803,6 +804,10 @@ function CommentItem({ comment, all, level }: { comment: Comment; all: Comment[]
           <AdminRemoveButton targetType="comment" targetId={comment.id} />
         </div>
         <ReportButton targetType="comment" targetId={comment.id} noTrigger controlledOpen={reporting} onControlledClose={() => setReporting(false)} />
+        <Modal open={confirmDel} onClose={() => setConfirmDel(false)} title="Xoá bình luận?" tone="danger" size="sm"
+          footer={<><Button variant="outline" onClick={() => setConfirmDel(false)}>Huỷ</Button><Button variant="danger" loading={loading} onClick={remove}>Xoá bình luận</Button></>}>
+          <p className="text-body-md text-neutral-700">Bình luận này và mọi trả lời bên dưới sẽ bị xoá và không thể khôi phục.</p>
+        </Modal>
         {replying && <div className="mt-3"><CommentComposer postId={comment.postId} parentId={comment.id} onDone={() => setReplying(false)} autoFocus /></div>}
       </div>
       {replies.length > 0 && (

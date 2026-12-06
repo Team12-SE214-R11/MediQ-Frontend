@@ -291,6 +291,7 @@ export function SecurityPage() {
   const [delPw, setDelPw] = useState('')
   const twofa = useAction()
   const passkeyAction = useAction()
+  const [passkeyToDelete, setPasskeyToDelete] = useState<PasskeySummary | null>(null)
   const pwAction = useAction()
   const [curPw, setCurPw] = useState('')
   const [newPw, setNewPw] = useState('')
@@ -383,11 +384,11 @@ export function SecurityPage() {
     }
   }
   const removePasskey = async (passkey: PasskeySummary) => {
-    if (!window.confirm(`Xoá Passkey "${passkey.name}"?`)) return
     const removed = await passkeyAction.run(async () => {
       await apiClient.deletePasskey(passkey.id)
       return true
     }, { silent: true })
+    setPasskeyToDelete(null)
     if (removed) {
       setPasskeys((current) => current.filter((item) => item.id !== passkey.id))
       toast.success('Đã xoá Passkey')
@@ -467,7 +468,7 @@ export function SecurityPage() {
                   <span className="flex items-center gap-3 text-body-md"><Fingerprint className="size-5 text-primary-700" aria-hidden /><span><span className="font-semibold">{p.name}</span><span className="block text-caption text-neutral-700">Tạo {formatDate(p.createdAt)}{p.lastUsedAt && ` · Dùng gần nhất ${formatDate(p.lastUsedAt)}`}</span></span></span>
                   <span className="flex gap-1">
                     <Button variant="ghost" size="sm" disabled={passkeyAction.loading} onClick={() => void renamePasskey(p)}>Đổi tên</Button>
-                    <Button variant="ghost" size="sm" disabled={passkeyAction.loading} className="text-danger-700" icon={<Trash2 className="size-4" />} onClick={() => void removePasskey(p)}>Xoá</Button>
+                    <Button variant="ghost" size="sm" disabled={passkeyAction.loading} className="text-danger-700" icon={<Trash2 className="size-4" />} onClick={() => setPasskeyToDelete(p)}>Xoá</Button>
                   </span>
                 </li>
               ))}
@@ -484,6 +485,11 @@ export function SecurityPage() {
           </Card>
         </div>
       </div>
+
+      <Modal open={passkeyToDelete !== null} onClose={() => setPasskeyToDelete(null)} title="Xoá Passkey?" tone="danger" size="sm"
+        footer={<><Button variant="outline" onClick={() => setPasskeyToDelete(null)}>Huỷ</Button><Button variant="danger" loading={passkeyAction.loading} onClick={() => passkeyToDelete && void removePasskey(passkeyToDelete)}>Xoá Passkey</Button></>}>
+        <p className="text-body-md text-neutral-700">Passkey "{passkeyToDelete?.name}" sẽ bị xoá khỏi tài khoản. Bạn không thể dùng nó để đăng nhập nữa.</p>
+      </Modal>
 
       <Modal open={del} onClose={() => setDel(false)} title="Xoá vĩnh viễn tài khoản?" tone="danger"
         footer={<><Button variant="outline" onClick={() => setDel(false)}>Huỷ</Button><Button variant="danger" loading={remove.loading} disabled={!delPw} onClick={deleteAccount}>Tôi hiểu, xoá tài khoản</Button></>}>

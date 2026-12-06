@@ -56,6 +56,7 @@ export function PostFormView({ kind, mode }: { kind: PostKind; mode: 'create' | 
   const [images, setImages] = useState<string[]>(existing?.images ?? [])
   const [touched, setTouched] = useState(false)
   const [preview, setPreview] = useState(false)
+  const [discardOpen, setDiscardOpen] = useState(false)
   const [keepDraft, setKeepDraft] = useState(!!saved)
   const [draftAt, setDraftAt] = useState<string | null>(null)
   const { run, loading, error } = useAction()
@@ -90,10 +91,8 @@ export function PostFormView({ kind, mode }: { kind: PostKind; mode: 'create' | 
     }
   }
 
-  const cancel = () => {
-    if (dirty && !window.confirm('Bỏ bản soạn? Nội dung chưa lưu sẽ mất.')) return
-    navigate(existing ? `/${L.path}/${existing.id}` : L.list)
-  }
+  const leave = () => navigate(existing ? `/${L.path}/${existing.id}` : L.list)
+  const cancel = () => (dirty ? setDiscardOpen(true) : leave())
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -194,6 +193,10 @@ export function PostFormView({ kind, mode }: { kind: PostKind; mode: 'create' | 
       </div>
       <div className="h-20 md:hidden" />
 
+      <Modal open={discardOpen} onClose={() => setDiscardOpen(false)} title="Bỏ bản soạn?" tone="danger" size="sm"
+        footer={<><Button variant="outline" onClick={() => setDiscardOpen(false)}>Tiếp tục soạn</Button><Button variant="danger" onClick={leave}>Bỏ bản soạn</Button></>}>
+        <p className="text-body-md text-neutral-700">Nội dung chưa lưu sẽ mất.</p>
+      </Modal>
       <Modal open={preview} onClose={() => setPreview(false)} title="Xem trước" size="lg">
         <p className="mb-4 text-caption text-neutral-700">Bản xem trước chỉ hiển thị trên thiết bị này, chưa tạo nội dung.</p>
         <h2 className="text-h2">{title || '(Chưa có tiêu đề)'}</h2>
