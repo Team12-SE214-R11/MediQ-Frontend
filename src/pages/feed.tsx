@@ -2,7 +2,7 @@ import { FileQuestion, Hash, PenLine, Plus, SearchX, SlidersHorizontal, X } from
 import { type ReactNode, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArticleCard, AuthorLine, PostCard, QuestionCard, SectionTitle, TagChip } from '../components/domain'
-import { Badge, Button, Card, Drawer, EmptyState, Pagination, Select, SkeletonList, Tabs, useFakeLoading } from '../components/ui'
+import { Badge, Button, Card, Drawer, EmptyState, ErrorBanner, Pagination, Select, SkeletonList, Tabs, useFakeLoading } from '../components/ui'
 import { BrowseLayout } from '../layouts'
 import { LIMITS, cn, excerpt } from '../lib/utils'
 import { accountById, isVerifiedDoctor, useCurrentUser, useDb } from '../mock/store'
@@ -55,14 +55,28 @@ function TagFilter({ value, onChange }: { value: string; onChange: (v: string) =
   )
 }
 
-function PostList({ posts, empty, render }: { posts: Post[]; empty: ReactNode; render: (p: Post) => ReactNode }) {
+function PostList({
+  posts,
+  empty,
+  render,
+  loadingMore = false,
+}: {
+  posts: Post[]
+  empty: ReactNode
+  render: (p: Post) => ReactNode
+  loadingMore?: boolean
+}) {
   const [shown, setShown] = useState<number>(LIMITS.feedPage)
   if (posts.length === 0) return <>{empty}</>
   return (
     <>
       {posts.slice(0, shown).map(render)}
       {posts.length > shown && (
-        <div className="col-span-full pt-2 text-center"><Button variant="outline" onClick={() => setShown((s) => s + LIMITS.feedPage)}>Tải thêm</Button></div>
+        <div className="col-span-full pt-2 text-center">
+          <Button variant="outline" loading={loadingMore} onClick={() => setShown((s) => s + LIMITS.feedPage)}>
+            {loadingMore ? 'Đang tải thêm…' : 'Tải thêm'}
+          </Button>
+        </div>
       )}
     </>
   )
@@ -72,21 +86,87 @@ function PostList({ posts, empty, render }: { posts: Post[]; empty: ReactNode; r
 export function FeedPage() {
   const db = useDb()
   const navigate = useNavigate()
-  const [tag, setTag] = useState('')
-  const loading = useFakeLoading(tag)
+  const [params, setParams] = useSearchParams()
+  const rawTag = params.get('tag') ?? ''
+  const selectedTag = db.tags.find((t) => t.id === rawTag && !t.deleted) ? rawTag : ''
+  const [feedError, setFeedError] = useState<string | null>(null)
+  const [retrySeq, setRetrySeq] = useState(0)
+  const loading = useFakeLoading(`feed:${selectedTag}:${retrySeq}`)
+
   // Baseline: sắp xếp theo createdAt giảm dần. Các tab "Dành cho bạn" / "Có BS trả lời" là đề xuất chưa có hợp đồng API nên không dựng.
-  const posts = activePosts(db, 'question').filter((p) => !tag || p.tagIds.includes(tag))
+  const posts = activePosts(db, 'question').filter((p) => !selectedTag || p.tagIds.includes(selectedTag))
+
+  const updateTag = (nextTag: string) => {
+    setFeedError(null)
+    if (nextTag) setParams({ tag: nextTag })
+    else setParams({})
+  }
+
   return (
     <BrowseLayout rail={<TagRail />}>
-      <SectionTitle action={<Button className="hidden md:inline-flex" icon={<Plus className="size-4" />} onClick={() => navigate('/questions/new')}>Đặt câu hỏi</Button>}>Câu hỏi</SectionTitle>
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <p className="text-body-md text-neutral-700">Mới nhất · {posts.length} câu hỏi</p>
-        <TagFilter value={tag} onChange={setTag} />
+      <SectionTitle
+        action={
+          <Button className="hidden md:inline-flex" icon={<Plus className="size-4" />} onClick={() => navigate('/questions/new')}>
+            Đặt câu hỏi
+          </Button>
+        }
+      >
+        Câu hỏi
+      </SectionTitle>
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <Tabs
+          value="latest"
+          onChange={() => {}}
+          items={[{ value: 'latest', label: 'Mới nhất', count: posts.length }]}
+          className="border-b-0"
+        />
+        <TagFilter value={selectedTag} onChange={updateTag} />
       </div>
-      <div className="space-y-3 md:space-y-4" key={tag}>
-        {loading ? <SkeletonList /> : (
-          <PostList posts={posts} render={(p) => <QuestionCard key={p.id} post={p} />}
-            empty={<EmptyState icon={<FileQuestion />} title="Chưa có câu hỏi nào" description={tag ? 'Chưa có câu hỏi thuộc chuyên khoa này.' : 'Hãy là người đầu tiên đặt câu hỏi.'} action={<Button onClick={() => navigate('/questions/new')}>Đặt câu hỏi</Button>} />} />
+
+      {selectedTag && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-body-md">
+          <span className="text-neutral-700">Đang lọc theo chuyên khoa:</span>
+          <TagChip tagId={selectedTag} asLink={false} />
+          <Button variant="ghost" size="sm" icon={<X className="size-4" />} onClick={() => updateTag('')}>
+            Bỏ lọc
+          </Button>
+        </div>
+      )}
+
+      <div className="space-y-3 md:space-y-4" key={selectedTag} aria-live="polite">
+        {loading ? (
+          <SkeletonList />
+        ) : feedError ? (
+          <ErrorBanner
+            message={feedError}
+            onRetry={() => {
+              setFeedError(null)
+              setRetrySeq((n) => n + 1)
+            }}
+          />
+        ) : (
+          <PostList
+            posts={posts}
+            render={(p) => <QuestionCard key={p.id} post={p} />}
+            empty={
+              <EmptyState
+                icon={<FileQuestion />}
+                title={selectedTag ? 'Chưa có câu hỏi phù hợp' : 'Chưa có câu hỏi nào'}
+                description={selectedTag ? 'Chưa có câu hỏi thuộc chuyên khoa này.' : 'Hãy là người đầu tiên đặt câu hỏi.'}
+                action={
+                  <div className="flex flex-wrap justify-center gap-3">
+                    {selectedTag && (
+                      <Button variant="outline" onClick={() => updateTag('')}>
+                        Bỏ lọc
+                      </Button>
+                    )}
+                    <Button onClick={() => navigate('/questions/new')}>Đặt câu hỏi</Button>
+                  </div>
+                }
+              />
+            }
+          />
         )}
       </div>
     </BrowseLayout>

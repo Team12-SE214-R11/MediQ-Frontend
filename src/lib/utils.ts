@@ -67,6 +67,10 @@ export function excerpt(markdown: string, max = 180): string {
   return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text
 }
 
+export function readingMinutes(body: string): number {
+  return Math.max(1, Math.round(body.trim().split(/\s+/).filter(Boolean).length / 200))
+}
+
 export function maskEmail(email: string): string {
   if (!email || !email.includes('@')) return '***'
   const [name, domain] = email.split('@')

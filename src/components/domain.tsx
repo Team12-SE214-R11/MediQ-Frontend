@@ -24,9 +24,10 @@ import {
   ZoomOut,
 } from 'lucide-react'
 import { type ReactNode, useRef, useState } from 'react'
-import ReactMarkdown from 'react-markdown'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import { Link, useNavigate } from 'react-router'
-import { LIMITS, cn, excerpt, formatDateTime, maskLicense, readImageFile, timeAgo } from '../lib/utils'
+import remarkGfm from 'remark-gfm'
+import { LIMITS, cn, excerpt, formatDateTime, maskLicense, readImageFile, readingMinutes, timeAgo } from '../lib/utils'
 import {
   accountById,
   activeComments,
@@ -45,10 +46,32 @@ import {
 import type { Account, Comment, Post, ReportTargetType } from '../types'
 import { Avatar, Badge, Button, IconButton, Modal, Textarea, type Tone, toast, useAction } from './ui'
 
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml)(?:;charset=[^;,]+)?(?:;base64|,)/i
+
+function safeMarkdownUrl(url: string, key: string): string {
+  if (key === 'src') {
+    const trimmed = url.trim()
+    if (trimmed.startsWith('blob:') || SAFE_DATA_IMAGE_RE.test(trimmed)) return trimmed
+  }
+  return defaultUrlTransform(url)
+}
+
 export function Markdown({ children }: { children: string }) {
   return (
     <div className="prose-mediq text-body-lg">
-      <ReactMarkdown>{children}</ReactMarkdown>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        urlTransform={safeMarkdownUrl}
+        components={{
+          table: ({ children: tableChildren, ...props }) => (
+            <div className="overflow-x-auto">
+              <table {...props}>{tableChildren}</table>
+            </div>
+          ),
+        }}
+      >
+        {children}
+      </ReactMarkdown>
     </div>
   )
 }
@@ -288,10 +311,6 @@ export function QuestionCard({ post, compact }: { post: Post; compact?: boolean 
       </div>
     </article>
   )
-}
-
-export function readingMinutes(body: string) {
-  return Math.max(1, Math.round(body.split(/\s+/).length / 200))
 }
 
 export function ArticleCard({ post, row }: { post: Post; row?: boolean }) {
