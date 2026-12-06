@@ -75,7 +75,7 @@ export interface paths {
         put?: never;
         /**
          * Đăng nhập bằng email và mật khẩu
-         * @description Chỉ đăng nhập bằng email. Email không tồn tại/DELETED hoặc sai mật khẩu đều trả INVALID_CREDENTIALS chung. Sau 5 lần sai liên tiếp, tạm từ chối đăng nhập 15 phút bằng 423 kể cả mật khẩu đúng; không đổi Account sang SUSPENDED. Chỉ kiểm tra EMAIL_NOT_VERIFIED/ACCOUNT_SUSPENDED sau khi mật khẩu khớp. Nếu 2FA bật: HTTP 200 chỉ trả challengeToken 5 phút, không cấp Access Token hay Set-Cookie; client gọi API-AUTH-10. Chỉ phiên hoàn chỉnh mới reset bộ đếm thất bại và cấp token. Tham chiếu SD-AUTH-02, SD-AUTH-03.
+         * @description Chỉ đăng nhập bằng email. Email không tồn tại/DELETED hoặc sai mật khẩu đều trả INVALID_CREDENTIALS chung. Sau 5 lần sai liên tiếp, tạm từ chối đăng nhập 15 phút bằng 423 kể cả mật khẩu đúng; không đổi Account sang SUSPENDED. Chỉ kiểm tra EMAIL_NOT_VERIFIED/ACCOUNT_SUSPENDED sau khi mật khẩu khớp. Nếu 2FA bật: HTTP 200 chỉ trả challengeToken 5 phút, không cấp Access Token hay Set-Cookie; client gọi API-AUTH-10. Chỉ phiên hoàn chỉnh mới reset bộ đếm thất bại và cấp token. Account ADMIN luôn có 2FA bật nên đăng nhập của Admin luôn trả challengeToken, không bao giờ cấp token trực tiếp sau bước mật khẩu. Tham chiếu SD-AUTH-02, SD-AUTH-03.
          */
         post: operations["loginPassword"];
         delete?: never;
@@ -174,7 +174,7 @@ export interface paths {
         get?: never;
         /**
          * Khởi tạo, bật hoặc tắt 2FA TOTP
-         * @description Optional. Cùng endpoint dùng action SETUP (sinh secret tạm, chưa bật), ENABLE (xác nhận secret tạm bằng mật khẩu và TOTP), DISABLE (xác nhận mật khẩu và TOTP hiện hành). SETUP không được thay secret đang hoạt động hoặc đổi trạng thái 2FA; chỉ trả secret Base32 và otpauthUri qua phiên HTTPS đã xác thực, response Cache-Control: no-store. ENABLE/DISABLE phải xác minh currentPassword và totpCode 6 chữ số, SHA-1, 30 giây, lệch ±1 chu kỳ. Không có recovery codes. Thiết lập chỉ áp dụng cho Account của người gọi; không ghi audit log hay Notification.
+         * @description Bắt buộc triển khai (2FA). Account ADMIN bắt buộc dùng 2FA: Admin chỉ được SETUP/ENABLE, action DISABLE của Admin bị từ chối 403 ROLE_NOT_ALLOWED và không đổi trạng thái 2FA. Cùng endpoint dùng action SETUP (sinh secret tạm, chưa bật), ENABLE (xác nhận secret tạm bằng mật khẩu và TOTP), DISABLE (xác nhận mật khẩu và TOTP hiện hành). SETUP không được thay secret đang hoạt động hoặc đổi trạng thái 2FA; chỉ trả secret Base32 và otpauthUri qua phiên HTTPS đã xác thực, response Cache-Control: no-store. ENABLE/DISABLE phải xác minh currentPassword và totpCode 6 chữ số, SHA-1, 30 giây, lệch ±1 chu kỳ. Không có recovery codes. Thiết lập chỉ áp dụng cho Account của người gọi; không ghi audit log hay Notification.
          */
         put: operations["setup2FA"];
         post?: never;
@@ -195,7 +195,7 @@ export interface paths {
         put?: never;
         /**
          * Hoàn tất đăng nhập bằng TOTP
-         * @description Optional. challengeToken do API-AUTH-04 cấp sau khi đúng mật khẩu; dùng một lần, có hiệu lực 5 phút. Server kiểm tra Account còn ACTIVE, đã xác minh email và TOTP SHA-1, chu kỳ 30 giây, lệch ±1 chu kỳ. Sau 5 lần TOTP sai liên tiếp, huỷ challenge, bắt đăng nhập lại và tính lần huỷ vào bộ đếm đăng nhập thất bại của Account. Thành công tiêu thụ challenge, reset bộ đếm và cấp phiên hoàn chỉnh. Token challenge không được dùng như Bearer token. Tham chiếu SD-AUTH-03.
+         * @description Bắt buộc triển khai (2FA); Account ADMIN luôn phải qua bước này. challengeToken do API-AUTH-04 cấp sau khi đúng mật khẩu; dùng một lần, có hiệu lực 5 phút. Server kiểm tra Account còn ACTIVE, đã xác minh email và TOTP SHA-1, chu kỳ 30 giây, lệch ±1 chu kỳ. Sau 5 lần TOTP sai liên tiếp, huỷ challenge, bắt đăng nhập lại và tính lần huỷ vào bộ đếm đăng nhập thất bại của Account. Thành công tiêu thụ challenge, reset bộ đếm và cấp phiên hoàn chỉnh. Token challenge không được dùng như Bearer token. Tham chiếu SD-AUTH-03.
          */
         post: operations["verify2FALogin"];
         delete?: never;
@@ -215,7 +215,7 @@ export interface paths {
         put?: never;
         /**
          * Đăng nhập bằng Passkey (WebAuthn assertion)
-         * @description Optional. Lấy challenge LOGIN từ API-AUTH-12 rồi gửi PublicKeyCredential đúng chuẩn W3C. Server kiểm tra challenge được lưu, cùng trình duyệt/ngữ cảnh, chưa dùng, chưa quá 5 phút; kiểm tra clientDataJSON.type/origin/challenge, rpIdHash, user presence/verification, chữ ký và bộ đếm theo WebAuthn. Chỉ cấp token khi Account chưa DELETED, ACTIVE và đã xác minh email. Không áp dụng khoá mật khẩu 15 phút; Passkey thay thế mật khẩu, không thêm bước TOTP. Credential không tồn tại hoặc chữ ký sai dùng thông điệp PASSKEY_AUTH_FAILED chung. Tham chiếu SD-AUTH-04; payload W3C của SRS thay cho dạng phẳng minh hoạ trong diagram. Credential id/rawId vượt 255 ký tự bị từ chối 422 trước khi truy vấn/ghi DDL; giới hạn này xuất phát từ passkeys.credential_id, không phải chuẩn WebAuthn.
+         * @description Optional. Lấy challenge LOGIN từ API-AUTH-12 rồi gửi PublicKeyCredential đúng chuẩn W3C. Server kiểm tra challenge được lưu, cùng trình duyệt/ngữ cảnh, chưa dùng, chưa quá 5 phút; kiểm tra clientDataJSON.type/origin/challenge, rpIdHash, user presence/verification, chữ ký và bộ đếm theo WebAuthn. Chỉ cấp token khi Account chưa DELETED, ACTIVE, đã xác minh email và không phải ADMIN (Admin bắt buộc mật khẩu kèm TOTP nên bị từ chối 403 ROLE_NOT_ALLOWED sau khi xác minh chữ ký, trước khi cấp token). Không áp dụng khoá mật khẩu 15 phút; Passkey thay thế mật khẩu, không thêm bước TOTP. Credential không tồn tại hoặc chữ ký sai dùng thông điệp PASSKEY_AUTH_FAILED chung. Tham chiếu SD-AUTH-04; payload W3C của SRS thay cho dạng phẳng minh hoạ trong diagram. Credential id/rawId vượt 255 ký tự bị từ chối 422 trước khi truy vấn/ghi DDL; giới hạn này xuất phát từ passkeys.credential_id, không phải chuẩn WebAuthn.
          */
         post: operations["loginPasskey"];
         delete?: never;
@@ -235,7 +235,7 @@ export interface paths {
         put?: never;
         /**
          * Lấy tuỳ chọn WebAuthn cho đăng nhập hoặc đăng ký
-         * @description Optional. purpose LOGIN dành cho Guest, không nhận email và trả options cho discoverable credential. purpose REGISTER yêu cầu Bearer token, Account ACTIVE; server kiểm tra số Passkey <10, trả excludeCredentials của chính Account và gắn challenge vào Account. Challenge ngẫu nhiên mật mã 32 byte, dùng một lần, TTL 300 giây và ràng buộc mục đích; không được dùng challenge LOGIN để REGISTER hoặc ngược lại. security biểu diễn endpoint cho phép Guest; yêu cầu xác thực có điều kiện của REGISTER được mô tả tại đây. Các tên miền trong ví dụ là giá trị mẫu, rpId/expectedOrigin thực tế lấy từ cấu hình.
+         * @description Optional. purpose LOGIN dành cho Guest, không nhận email và trả options cho discoverable credential. purpose REGISTER yêu cầu Bearer token, Account ACTIVE và không phải ADMIN (Admin không dùng Passkey, bị 403 ROLE_NOT_ALLOWED); server kiểm tra số Passkey <10, trả excludeCredentials của chính Account và gắn challenge vào Account. Challenge ngẫu nhiên mật mã 32 byte, dùng một lần, TTL 300 giây và ràng buộc mục đích; không được dùng challenge LOGIN để REGISTER hoặc ngược lại. security biểu diễn endpoint cho phép Guest; yêu cầu xác thực có điều kiện của REGISTER được mô tả tại đây. Các tên miền trong ví dụ là giá trị mẫu, rpId/expectedOrigin thực tế lấy từ cấu hình.
          */
         post: operations["getPasskeyChallenge"];
         delete?: never;
@@ -1155,7 +1155,7 @@ export interface paths {
          *     - Hỗ trợ bộ lọc `status` nhận `ALL` (mặc định) hoặc `UNREAD` (`REQ-NTF-001`).
          *     - Mỗi phần tử bao gồm đối tượng `target` phục vụ điều hướng đến nội dung liên quan (`REQ-NTF-004`). Nếu nội dung đích (hoặc root content của Comment) đã bị xóa mềm (`DELETED`), `target.contentAvailable = false` để client hiển thị cảnh báo `"Nội dung đã bị xoá"` thay vì điều hướng.
          *     - Thông báo gửi cho bên bị báo cáo (`REPORT_AGAINST_YOU_RESOLVED`) tuyệt đối không tiết lộ danh tính Reporter (`NFR-05.7`).
-         *     - Tầng Service ánh xạ tên nội bộ trong bảng `notifications` (`04_social_notification.sql`: `REPLY_TO_COMMENT`, `REPORT_SUBMITTED`, `REPORT_ACTION_TAKEN`; `related_type = DOCTOR_VERIFICATION`) sang đúng wire values đã công bố trong SRS (`COMMENT_REPLY`, `REPORT_CREATED`, `REPORT_AGAINST_YOU_RESOLVED`; `targetType = VERIFICATION`).
+         *     - Tầng Service ánh xạ tên nội bộ trong bảng `notifications` (`04_social_notification.sql`: `REPLY_TO_COMMENT`; hai loại Report dùng chung tên với SRS; `related_type = DOCTOR_VERIFICATION`) sang đúng wire values đã công bố trong SRS (`COMMENT_REPLY`; `targetType = VERIFICATION`).
          *     - Việc xem danh sách không tự động đổi trạng thái `UNREAD` sang `READ`.
          *
          *     **Quyền truy cập (RBAC & Ownership):** Chỉ `NORMAL_USER` và `VERIFIED_DOCTOR` (`Account.status = ACTIVE`) xem thông báo của chính mình (`NFR-05.6`).
@@ -1298,7 +1298,7 @@ export interface paths {
          * Xem chi tiết báo cáo
          * @description Chỉ ADMIN. Trả Reporter, lý do, thời gian, lịch sử trạng thái và toàn bộ target hiện còn truy cập được; Comment kèm rootType/rootId. Xem không tự chuyển PENDING sang REVIEWING, không tạo Notification.
          *     Target đã DELETED: trả status DELETED và title/body/author/account = null; không phục hồi nội dung, ảnh hoặc revision. Account đã xoá chỉ còn mã nội bộ, không lộ email/username cũ (BR-29).
-         *     reports không có bảng lịch sử riêng: history là projection từ sự kiện khởi tạo (created_at/reporter_id) và audit_logs của đúng Report, sắp occurred_at/id tăng dần; mỗi lần reject/reopen phải được giữ riêng. Service ghi fromStatus/toStatus trong metadata cùng giao dịch, kể cả nhánh tự RESOLVED; không dựng lịch sử từ một reviewed_at hiện tại. updatedAt = COALESCE(reports.updated_at, reports.created_at).
+         *     reports không có bảng lịch sử riêng: history là projection từ sự kiện khởi tạo (created_at/reporter_id) và audit_logs của đúng Report, sắp created_at/id tăng dần; mỗi lần reject/reopen phải được giữ riêng. Service ghi fromStatus/toStatus trong metadata cùng giao dịch, kể cả nhánh tự RESOLVED; không dựng lịch sử từ một reviewed_at hiện tại. updatedAt = COALESCE(reports.updated_at, reports.created_at).
          */
         get: operations["getReportDetail"];
         put?: never;
@@ -1493,7 +1493,7 @@ export interface paths {
          * @description Chỉ ADMIN; target phải ACTIVE và khác chính Admin. days bắt buộc: số nguyên 1..365 (preset 1/3/7/30/180/365 hoặc tuỳ chỉnh), null biểu thị lựa chọn vô thời hạn rõ ràng. Không có days không đồng nghĩa vô thời hạn. reason tuỳ chọn tối đa 1.000 ký tự theo giới hạn chung API Admin.
          *     Cùng giao dịch: đổi SUSPENDED, ghi suspendedUntil từ thời điểm server, vô hiệu hoá ngay toàn bộ Access Token và Refresh Token kể cả chưa hết hạn, ghi audit SUSPEND kèm thời hạn/lý do. Token cũ nhận 401 TOKEN_REVOKED; đăng nhập mới lúc SUSPENDED nhận 403 ACCOUNT_SUSPENDED.
          *     Scheduled job chuyển ACTIVE khi đến hạn; không ghi thêm audit cho tự hết hạn. Token cũ không phục hồi. Không suspend lại để thay hạn khi đã SUSPENDED.
-         *     Ánh xạ days → accounts.suspended_until; không lưu days thành cột riêng. Trigger accounts thu hồi refresh_tokens.revoked_at. Service phải kiểm tra trạng thái/phiên đã thu hồi cho Access Token, cả sau unsuspend, vì DDL không có token_valid_after. reason đầy đủ tối đa 1.000 ký tự là dữ liệu chuẩn trong metadata.reason của audit SUSPEND cùng transaction; accounts.suspension_reason VARCHAR(500) chỉ là cache tuỳ chọn, sao chép khi dài≤500, ngược lại đặt null, tuyệt đối không cắt chuỗi. GET chi tiết đọc audit receipt của kỳ suspend hiện tại; chỉ fallback cột cache cho dòng legacy chưa có receipt. Xem quyết định mapping chặng 3 trong review/Stage3-Admin-DDL-Review.md.
+         *     Ánh xạ days → accounts.suspended_until; không lưu days thành cột riêng. Trigger accounts thu hồi refresh_tokens.revoked_at và đặt accounts.token_valid_after bằng thời điểm đình chỉ (NFR-04.6); Service từ chối Access Token có iat <= token_valid_after, kể cả sau unsuspend. reason đầy đủ tối đa 1.000 ký tự lưu vào accounts.suspension_reason (VARCHAR(1000)) và vào metadata.reason của audit SUSPEND cùng transaction. GET chi tiết đọc accounts.suspension_reason khi SUSPENDED. Xem quyết định chặng 3 trong review/Stage3-Admin-DDL-Review.md.
          */
         post: operations["suspendAccount"];
         delete?: never;
@@ -1585,6 +1585,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Xem hồ sơ của chính tài khoản Admin đang đăng nhập
+         * @description Chỉ ADMIN; không tham số. Trả định danh và tên hiển thị để giao diện quản trị hiển thị sau khi đăng nhập hoặc làm mới phiên. GET /users/me không dùng cho Admin (REQ-USR-001), nên endpoint này tách riêng và chỉ đọc: Admin không sửa hồ sơ hay avatar. Không trả email, hash mật khẩu hay bí mật 2FA. Không tạo audit log cho thao tác xem.
+         */
+        get: operations["getAdminProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/audit-logs": {
         parameters: {
             query?: never;
@@ -1594,7 +1614,7 @@ export interface paths {
         };
         /**
          * Tra cứu nhật ký kiểm toán bất biến
-         * @description Chỉ ADMIN. Phân trang offset, tối đa 20, createdAt giảm dần (ánh xạ audit_logs.occurred_at, id giảm dần để ổn định). Chỉ hỗ trợ page/size theo REQ-ADM-015; không thêm action/target/date filter chưa có trong SRS.
+         * @description Chỉ ADMIN. Phân trang offset, tối đa 20, createdAt giảm dần (ánh xạ audit_logs.created_at, id giảm dần để ổn định). Chỉ hỗ trợ page/size theo REQ-ADM-015; không thêm action/target/date filter chưa có trong SRS.
          *     Mỗi phần tử chứa đầy đủ actor, action, target, timestamp và metadata để mở chi tiết tại client; không cần endpoint mới. Với Account DELETED chỉ trả mã nội bộ, actorUsername = null và metadata đã loại PII (BR-29). Audit append-only: không có sửa, ghi đè, xoá, xuất CSV/Excel/PDF; xem không tự ghi log.
          *     Tái sử dụng AuditLogSummary của common.yaml; metadata luôn là object (ít nhất {}) theo CHECK jsonb_typeof(metadata) = object, không trả null. ActorUsername là projection JOIN accounts, không có cột snapshot và không UPDATE log để ẩn danh. Không xuất audit_logs.ip_address hoặc dữ liệu bí mật. Việc mask PII tại lúc ghi/serialize thuộc Service; trigger bất biến không tự lọc JSON.
          */
@@ -1810,10 +1830,9 @@ export interface components {
              */
             actorUsername: string | null;
             /**
-             * @description Mã hành động kiểm toán tập mở theo SRS và DDL 05_governance.sql (ví dụ: SUSPEND, UNSUSPEND, ACCOUNT_UNSUSPEND_AUTO, REPORT_REVIEW_STARTED, REPORT_RESOLVED, REPORT_REJECTED, REPORT_REOPENED, CONTENT_REMOVED, CREATE_TAG, DELETE_TAG, VERIFICATION_APPROVED, VERIFICATION_REJECTED, VERIFICATION_REVOKED, VERIFICATION_REOPENED)
+             * @description Mã hành động kiểm toán tập mở theo SRS và DDL 05_governance.sql (ví dụ: SUSPEND, UNSUSPEND, REPORT_REVIEW_STARTED, REPORT_RESOLVED, REPORT_REJECTED, REPORT_REOPENED, CONTENT_REMOVED, CREATE_TAG, DELETE_TAG, VERIFICATION_APPROVED, VERIFICATION_REJECTED, VERIFICATION_REVOKED, VERIFICATION_REOPENED)
              * @example SUSPEND
              * @example UNSUSPEND
-             * @example ACCOUNT_UNSUSPEND_AUTO
              * @example REPORT_REVIEW_STARTED
              * @example REPORT_RESOLVED
              * @example REPORT_REJECTED
@@ -1853,7 +1872,7 @@ export interface components {
             };
             /**
              * Format: date-time
-             * @description Thời điểm phát sinh sự kiện kiểm toán (ánh xạ từ cột occurred_at UTC trong bảng audit_logs)
+             * @description Thời điểm phát sinh sự kiện kiểm toán (ánh xạ từ cột created_at UTC trong bảng audit_logs)
              * @example 2026-11-21T10:00:00Z
              */
             createdAt: string;
@@ -1880,7 +1899,7 @@ export interface components {
         CurrentPassword: string;
         /** @description Phiên hoàn chỉnh. Refresh Token chỉ xuất hiện trong Set-Cookie, không có thuộc tính refreshToken trong body. Cutoff SUSPEND là quyết định Service để giữ hiệu lực thu hồi qua unsuspend/restart trên DDL hiện có; so sánh thời điểm phát hành JWT với thời điểm sự kiện. Nếu thư viện chỉ hỗ trợ iat nguyên giây, dùng so sánh an toàn iat <= cutoff và chỉ cấp token đăng nhập mới sau giây cutoff; không đặt iat tương lai. */
         SessionResponse: {
-            /** @description JWT Access Token, chỉ lưu trong bộ nhớ trình duyệt. Service xác minh chữ ký, hạn 15 phút, Account ACTIVE và cutoff đình chỉ bền vững từ audit_logs (action SUSPEND, target Account). Token phát hành trước hoặc tại cutoff bị TOKEN_REVOKED kể cả Account đã được unsuspend; Redis chỉ cache cutoff, không phải nguồn duy nhất. Không áp quy tắc family đang hoạt động cho mọi request vì logout/đổi mật khẩu không thu hồi Access Token theo SRS. Không thêm claim JSON body hoặc cột token_valid_after. */
+            /** @description JWT Access Token, chỉ lưu trong bộ nhớ trình duyệt. Service xác minh chữ ký, hạn 15 phút, Account ACTIVE và accounts.token_valid_after (NFR-04.6). Token có iat <= token_valid_after bị TOKEN_REVOKED kể cả Account đã được unsuspend; Redis chỉ cache mốc này, nguồn chuẩn là cột DB. Không áp quy tắc family đang hoạt động cho mọi request vì logout/đổi mật khẩu không thu hồi Access Token theo SRS. */
             accessToken: string;
             /** @constant */
             tokenType: "Bearer";
@@ -2115,13 +2134,20 @@ export interface components {
              * @description Hết hạn không quá 15 phút và không vượt thời hạn lưu giữ. Gọi lại endpoint đọc được phép để cấp URL mới; không phục hồi tệp đã purge.
              */
             downloadUrlExpiresAt: string | null;
-        } & (unknown & ({
-            downloadUrl?: null;
-            downloadUrlExpiresAt?: null;
+        } & ({
+            purgedAt: string;
+            originalFilename: null;
+            downloadUrl: null;
+            downloadUrlExpiresAt: null;
         } | {
-            downloadUrl?: string;
-            downloadUrlExpiresAt?: string;
-        }));
+            purgedAt: null;
+            downloadUrl: null;
+            downloadUrlExpiresAt: null;
+        } | {
+            purgedAt: null;
+            downloadUrl: string;
+            downloadUrlExpiresAt: string;
+        });
         /** @description Chưa từng nộp: latestRequest=null, hasPending=false. Chỉ lấy hồ sơ của chính người gọi. */
         OwnVerificationStatus: {
             hasPending: boolean;
@@ -2135,7 +2161,7 @@ export interface components {
             /** Format: uuid */
             requestId: string;
             /**
-             * @description Wire values theo REQ-DV-005; ánh xạ action DB SUBMIT/APPROVE/REJECT/REOPEN/REVOKE/CANCEL thành SUBMITTED/APPROVED/REJECTED/REOPENED/REVOKED/CANCELLED, không đổi enum DB.
+             * @description Giá trị theo REQ-DV-005, trùng enum verification_history_entries.action trong DDL.
              * @enum {string}
              */
             action: "SUBMITTED" | "APPROVED" | "REJECTED" | "REOPENED" | "REVOKED" | "CANCELLED";
@@ -2298,7 +2324,7 @@ export interface components {
         ReportPage: components["schemas"]["PaginationResponse"] & {
             items: components["schemas"]["ReportSummary"][];
         };
-        /** @description Projection, không có bảng report_history. Mốc đầu từ reports.created_at/reporter_id với PENDING; các mốc sau từ audit_logs target_type REPORT/target_id reportId, occurred_at/actor_id và action/metadata.toStatus. REPORT_REVIEW_STARTED/REPORT_REOPENED → REVIEWING, REPORT_REJECTED → REJECTED, REPORT_RESOLVED → RESOLVED; không gộp các chu kỳ lặp. Service phải ghi đủ sự kiện tự giải quyết; SQL hiện không tự tạo các event này. */
+        /** @description Projection, không có bảng report_history. Mốc đầu từ reports.created_at/reporter_id với PENDING; các mốc sau từ audit_logs target_type REPORT/target_id reportId, created_at/actor_id và action/metadata.toStatus. REPORT_REVIEW_STARTED/REPORT_REOPENED → REVIEWING, REPORT_REJECTED → REJECTED, REPORT_RESOLVED → RESOLVED; không gộp các chu kỳ lặp. Service phải ghi đủ sự kiện tự giải quyết; SQL hiện không tự tạo các event này. */
         ReportHistoryEntry: {
             status: components["schemas"]["ReportStatus"];
             /** Format: date-time */
@@ -2333,7 +2359,7 @@ export interface components {
             /** @enum {string} */
             status: "ACTIVE" | "SUSPENDED";
         };
-        /** @description Hồ sơ quản trị chưa DELETED. suspensionReason null khi ACTIVE; khi SUSPENDED đọc reason đầy đủ của audit SUSPEND gần nhất thuộc kỳ đình chỉ hiện tại. Chỉ dùng accounts.suspension_reason cho dòng legacy hoàn toàn chưa có receipt SUSPEND; receipt có nhưng không có reason phải trả null, không lấy lý do kỳ cũ. */
+        /** @description Hồ sơ quản trị chưa DELETED. suspensionReason null khi ACTIVE; khi SUSPENDED đọc accounts.suspension_reason (tối đa 1.000 ký tự), null nếu kỳ đình chỉ hiện tại không nhập lý do. Trigger xoá cột này khi mở đình chỉ. */
         AdminAccountDetail: components["schemas"]["AdminAccountSummary"] & {
             /** Format: email */
             email: string;
@@ -2341,7 +2367,7 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             suspendedUntil: string | null;
-            /** @description Lý do đầy đủ từ audit receipt SUSPEND của kỳ đình chỉ hiện tại, tối đa 1.000 ký tự. null khi ACTIVE hoặc kỳ hiện tại không nhập lý do; cache legacy chỉ dùng khi chưa có receipt. */
+            /** @description Lý do đình chỉ của kỳ hiện tại, tối đa 1.000 ký tự. null khi ACTIVE hoặc kỳ hiện tại không nhập lý do. */
             suspensionReason: string | null;
         };
         /** @description Account chưa DELETED; hồ sơ chỉ dành cho Admin, status khớp account.status. */
@@ -2376,11 +2402,11 @@ export interface components {
             account: null;
         } & ({
             /** @constant */
-            targetType?: "QUESTION";
+            targetType: "QUESTION";
             body?: unknown;
         } | {
             /** @constant */
-            targetType?: "ARTICLE";
+            targetType: "ARTICLE";
         });
         /** @description Comment ACTIVE thuộc root ACTIVE; rootType/rootId cung cấp ngữ cảnh thảo luận. */
         CommentReportTarget: {
@@ -2449,7 +2475,7 @@ export interface components {
         SuspendAccountRequest: {
             /** @description Bắt buộc hiện diện. 1..365 ngày hoặc null nếu Admin chọn vô thời hạn; bỏ trường là REQUIRED. */
             days: number | null;
-            /** @description Tuỳ chọn theo SRS, tối đa 1.000 ký tự; lưu đầy đủ audit_logs.metadata.reason trong cùng giao dịch SUSPEND. Cache accounts.suspension_reason chỉ sao chép khi length≤500, ngược lại null; không cắt chuỗi. */
+            /** @description Tuỳ chọn theo SRS, tối đa 1.000 ký tự; lưu vào accounts.suspension_reason (VARCHAR(1000)) và audit_logs.metadata.reason của audit SUSPEND trong cùng giao dịch. */
             reason?: string;
         };
         SuspendedAccountResponse: {
@@ -2501,6 +2527,12 @@ export interface components {
                 /** Format: uri-reference */
                 tags: string;
             };
+        };
+        AdminProfile: {
+            /** Format: uuid */
+            id: string;
+            username: string;
+            displayName: string;
         };
         /** @description Nhật ký đầy đủ metadata, chỉ đọc; mới nhất trước; page từ 1; tái sử dụng AuditLogSummary và PaginationResponse từ common.yaml. */
         AuditLogPage: components["schemas"]["PaginationResponse"] & {
@@ -3339,6 +3371,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            403: components["responses"]["ForbiddenError"];
             /** @description VALIDATION_FAILED (SRS 3.1.4.4). */
             422: {
                 headers: {
@@ -3479,7 +3512,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description ACCOUNT_SUSPENDED; EMAIL_NOT_VERIFIED (SRS 3.1.4.4). */
+            /** @description ACCOUNT_SUSPENDED; EMAIL_NOT_VERIFIED; ROLE_NOT_ALLOWED (Admin không đăng nhập bằng Passkey) (SRS 3.1.4.4). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3548,6 +3581,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            403: components["responses"]["ForbiddenError"];
             /** @description PASSKEY_LIMIT_REACHED (SRS 3.1.4.4). */
             409: {
                 headers: {
@@ -3618,6 +3652,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            403: components["responses"]["ForbiddenError"];
             /** @description PASSKEY_LIMIT_REACHED (SRS 3.1.4.4). */
             409: {
                 headers: {
@@ -3673,6 +3708,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            403: components["responses"]["ForbiddenError"];
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -3709,6 +3745,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            403: components["responses"]["ForbiddenError"];
             /** @description NOT_FOUND (SRS 3.1.4.4). */
             404: {
                 headers: {
@@ -3780,6 +3817,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            403: components["responses"]["ForbiddenError"];
             /** @description NOT_FOUND (SRS 3.1.4.4). */
             404: {
                 headers: {
@@ -3876,6 +3914,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Đã nhập sai mật khẩu xác nhận 5 lần trong 15 phút (bộ đếm riêng theo Account, dùng chung cho PUT /auth/password và DELETE /users/me, không khóa đăng nhập). Chờ hết Retry-After rồi thử lại. */
+            429: {
+                headers: {
+                    /** @description Số giây còn lại đến khi hết chặn. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             500: components["responses"]["InternalServerError"];
         };
     };
@@ -3952,6 +4001,17 @@ export interface operations {
             /** @description Mật khẩu xác nhận thiếu hoặc rỗng; tài khoản không đổi. */
             422: {
                 headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Đã nhập sai mật khẩu xác nhận 5 lần trong 15 phút (bộ đếm riêng theo Account, dùng chung cho PUT /auth/password và DELETE /users/me, không khóa đăng nhập). Chờ hết Retry-After rồi thử lại. */
+            429: {
+                headers: {
+                    /** @description Số giây còn lại đến khi hết chặn. */
+                    "Retry-After"?: number;
                     [name: string]: unknown;
                 };
                 content: {
@@ -7693,6 +7753,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["Internal"];
+        };
+    };
+    getAdminProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hồ sơ tối thiểu của Admin hiện tại. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProfile"];
                 };
             };
             401: components["responses"]["Unauthorized"];

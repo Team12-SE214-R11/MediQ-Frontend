@@ -61,7 +61,7 @@ async function createPage(name, { query = '', api = {} } = {}) {
     '../lib/utils': { LIMITS: {}, cn: (...classes) => classes.join(' '), maskEmail: (email) => email, passwordChecks: () => ({ valid: true }) },
     '../mock/store': { useStore, clearRemoteSession: () => { remoteClears++ } },
     '../lib/api-client': { apiClient: client, fromBase64Url: () => {}, toBase64Url: () => {} },
-    '../app/session': { applySession: () => {} },
+    '../app/session': { applySession: () => {}, loadProfile: () => client.getMe() },
   }
   const context = createContext({ setTimeout: (fn) => { timers.set(++timerId, fn); return timerId }, clearTimeout: (id) => timers.delete(id) })
   const module = new SourceTextModule(code, { context })
