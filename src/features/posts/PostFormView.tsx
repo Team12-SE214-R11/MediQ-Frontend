@@ -15,7 +15,6 @@ import { LIMITS, formatDateTime } from '../../lib/utils'
 import { api, call, useCurrentUser, useDb } from '../../mock/store'
 import type { PostKind } from '../../types'
 import { MarkdownEditor } from './MarkdownEditor'
-import { defaultImageUpload } from './image-upload'
 
 const LABEL = {
   question: {
@@ -132,11 +131,10 @@ export function PostFormView({ kind, mode }: { kind: PostKind; mode: 'create' | 
         required
         value={body}
         onChange={setBody}
-        onImageUpload={defaultImageUpload}
         max={maxBody}
         error={touched ? errs.body : null}
         minHeightClass={kind === 'article' ? 'min-h-[420px]' : 'min-h-48 md:min-h-60'}
-        hint="Hỗ trợ Markdown (bảng, trích dẫn, công thức, ảnh). Không chia sẻ họ tên đầy đủ, số điện thoại hay địa chỉ trong nội dung."
+        hint="Hỗ trợ Markdown (bảng, trích dẫn, công thức). Không chia sẻ họ tên đầy đủ, số điện thoại hay địa chỉ trong nội dung."
         placeholder={kind === 'question' ? 'Mô tả triệu chứng, thời gian xuất hiện, thuốc đã dùng…' : 'Soạn thảo bài viết y khoa bằng Markdown…'}
       />
       <TagPicker value={tagIds} onChange={setTagIds} error={touched ? errs.tags : null} />

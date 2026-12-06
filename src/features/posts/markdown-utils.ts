@@ -122,31 +122,3 @@ export function applyMarkdownFormat(
     }
   }
 }
-
-export function sanitizeImageAlt(fileName: string): string {
-  const withoutExt = fileName.replace(/\.[^.]+$/, '')
-  const cleaned = withoutExt.replace(/[[\]\r\n]+/g, ' ').trim()
-  return cleaned || 'mô tả'
-}
-
-export function insertImageMarkdown(
-  value: string,
-  selectionStart: number,
-  selectionEnd: number,
-  url: string,
-  alt = 'mô tả',
-): TextEditResult {
-  const safeAlt = alt.replace(/[[\]\r\n]+/g, ' ').trim() || 'mô tả'
-  const markdown = `![${safeAlt}](${url})`
-  const before = value.slice(0, selectionStart)
-  const after = value.slice(selectionEnd)
-  const lead = before.length === 0 || before.endsWith('\n') ? '' : '\n'
-  const trail = after.length === 0 || after.startsWith('\n') ? '' : '\n'
-  const next = before + lead + markdown + trail + after
-  const caret = before.length + lead.length + markdown.length
-  return {
-    value: next,
-    selectionStart: caret,
-    selectionEnd: caret,
-  }
-}
