@@ -136,6 +136,35 @@ test('a suspended login is remembered even without a pre-existing session or pro
   assert.deepEqual(client.requests.map((request) => request.url), ['/auth/login'])
 })
 
+for (const suspendedUntil of ['2026-12-10T06:30:00Z', null]) {
+  test(`a suspended login keeps the server deadline (${suspendedUntil ?? 'indefinite'}) after credentials are cleared`, async () => {
+    const client = await createClient((config) => fail(config, 403, {
+      code: 'ACCOUNT_SUSPENDED', message: 'Tài khoản đang bị tạm khoá.', details: { suspendedUntil },
+    }))
+    client.state.clearSession()
+    await assert.rejects(client.api.login('synthetic@example.com', 'synthetic-password'), (error) => error.details.suspendedUntil === suspendedUntil)
+    assert.equal(client.state.suspendedUntil, suspendedUntil)
+    assert.equal(client.state.suspensionDetected, true)
+    assert.equal(client.state.currentUser, null)
+    assert.equal(client.state.accessToken, null)
+    client.state.clearSession()
+    assert.equal(client.state.suspendedUntil, undefined)
+  })
+}
+
+test('upload validation preserves specific field codes alongside the primary error code', async () => {
+  const client = await createClient((config) => fail(config, 422, {
+    code: 'VALIDATION_FAILED', message: 'Dữ liệu không hợp lệ.',
+    errors: [{ field: 'file', code: 'FILE_TOO_LARGE', message: 'Ảnh vượt quá giới hạn dung lượng.' }],
+    details: { maxBytes: 10485760 },
+  }))
+  await assert.rejects(client.api.getMe(), (error) => error.code === 'VALIDATION_FAILED'
+    && error.errors[0].code === 'FILE_TOO_LARGE'
+    && error.fieldError('file') === 'Ảnh vượt quá giới hạn dung lượng.'
+    && error.details.maxBytes === 10485760)
+  assertSessionPreserved(client)
+})
+
 test('a generic 403 does not suspend the account or discard an otherwise valid session', async () => {
   const client = await createClient((config) => fail(config, 403, { code: 'FORBIDDEN', message: 'Không có quyền thực hiện.' }))
   await assert.rejects(client.api.getMe(), (error) => error.status === 403 && error.code === 'FORBIDDEN')
@@ -215,11 +244,12 @@ test('a failed ordinary login does not create a suspension marker', async () => 
 
 test('a successful new login resets the previous suspension marker in the real auth store', async () => {
   const client = await createClient((config) => response(config, 200, { accessToken: 'fresh-login-token', role: 'NORMAL_USER' }))
-  client.state.markSuspended()
+  client.state.markSuspended('2026-12-10T06:30:00Z')
   assert.equal(client.state.suspensionDetected, true)
   const suspendedSessionVersion = client.state.sessionVersion
   await client.api.login('synthetic@example.com', 'synthetic-password')
   assert.equal(client.state.suspensionDetected, false)
+  assert.equal(client.state.suspendedUntil, undefined)
   assert.equal(client.state.accessToken, 'fresh-login-token')
   assert.equal(client.state.currentRole, 'NORMAL_USER')
   assert.equal(client.state.isAuthenticated, true)

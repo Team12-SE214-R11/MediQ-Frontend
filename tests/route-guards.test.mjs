@@ -9,8 +9,8 @@ const source = await readFile(new URL('../src/layouts.tsx', import.meta.url), 'u
 const { code } = await transformWithOxc(source, 'layouts.tsx', { jsx: { runtime: 'automatic' } })
 const protectedContent = { type: 'protected-content', props: { children: 'Nội dung riêng tư' } }
 
-async function renderGuard(name, { user = null, authenticated = !!user, initializing = false, suspensionDetected = false, location = {}, props = {}, events = [] } = {}) {
-  const state = { currentUser: user, isAuthenticated: authenticated, isInitializing: initializing, suspensionDetected, clearSession: () => events.push('clear-session') }
+async function renderGuard(name, { user = null, authenticated = !!user, initializing = false, suspensionDetected = false, suspendedUntil, location = {}, props = {}, events = [] } = {}) {
+  const state = { currentUser: user, isAuthenticated: authenticated, isInitializing: initializing, suspensionDetected, suspendedUntil, clearSession: () => events.push('clear-session') }
   const dependencies = {
     react: { useState: () => [false, () => {}], useRef: () => ({}), useEffect: () => {} },
     'react/jsx-runtime': { Fragment: 'Fragment', jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
@@ -132,6 +132,25 @@ test('SuspendedPage displays an explicit server suspension without a loaded prof
   const result = await renderGuard('SuspendedPage', { suspensionDetected: true })
   assert.equal(result.type, 'div')
   assert.match(JSON.stringify(result), /Tài khoản của bạn đang bị tạm khoá/)
+})
+
+test('SuspendedPage displays the API deadline in GMT+7 even after the profile has been cleared', async () => {
+  const result = await renderGuard('SuspendedPage', { suspensionDetected: true, suspendedUntil: '2026-12-10T06:30:00Z' })
+  const text = JSON.stringify(result)
+  assert.match(text, /10\/12\/2026/)
+  assert.match(text, /13:30/)
+  assert.match(text, /GMT\+7/)
+  assert.doesNotMatch(text, /chưa cung cấp thời hạn/)
+})
+
+test('SuspendedPage distinguishes indefinite suspension from an unavailable deadline', async () => {
+  const indefinite = await renderGuard('SuspendedPage', { suspensionDetected: true, suspendedUntil: null })
+  assert.match(JSON.stringify(indefinite), /vô thời hạn/)
+  for (const suspendedUntil of [undefined, 'invalid-date']) {
+    const unknown = JSON.stringify(await renderGuard('SuspendedPage', { suspensionDetected: true, suspendedUntil }))
+    assert.match(unknown, /chưa cung cấp thời hạn/)
+    assert.doesNotMatch(unknown, /vô thời hạn|Invalid Date/)
+  }
 })
 
 test('marker-only suspension can return to login without calling authenticated logout', async () => {

@@ -53,3 +53,18 @@ Liên quan: [Frontend #6](https://github.com/Team12-SE214-R11/MediQ-Frontend/iss
 - [ ] Duyệt bộ lọc tác giả, triển khai và nối danh sách bài viết thật.
 - [ ] Chạy lại các luồng với backend/CSDL thật, bao gồm visibility, thu hồi xác minh, bookmark nội dung đã xóa và tài khoản khóa.
 - [ ] Khoa/Dũng review, CI xanh và nghiệm thu Gate 2 trước 23:59 ngày 12/12/2026.
+
+## Đối chiếu tiến độ và review ngày 09/12/2026
+
+- Backend `main` tại `d9c810a` vẫn chưa có controller bác sĩ, bài viết hoặc bookmark. [Đạt — Backend #9](https://github.com/Team12-SE214-R11/MediQ-Backend/issues/9) chưa có PR bàn giao trên GitHub; không suy luận về phần làm cục bộ. [Bình — PR #45](https://github.com/Team12-SE214-R11/MediQ-Backend/pull/45) đang chờ review lại và chỉ triển khai ảnh; bookmark thuộc Backend #12 vẫn cần bàn giao.
+- [Dũng — Frontend #28](https://github.com/Team12-SE214-R11/MediQ-Frontend/pull/28) đã mở, CI xanh, chưa merge và còn góp ý của Khoa. Không nhập nhánh này vào PR #27 khi chưa được duyệt.
+- Docs `main` tại `7f425c8` đã bổ sung test case Sprint 2 nhưng `GET /articles` vẫn chỉ có `cursor`, `size`, `tagId`. Chưa có PR/spec duyệt bộ lọc tác giả. Danh sách bài viết thật và nghiệm thu tích hợp vẫn bị chặn bởi các phụ thuộc này.
+- Theo review [Frontend #27](https://github.com/Team12-SE214-R11/MediQ-Frontend/pull/27), thay liên kết tự đóng issue bằng `Refs #6` để tránh đóng issue trước nghiệm thu. Các component nhận dữ liệu prototype không gọi bookmark API và không dẫn ID bác sĩ mock sang endpoint hồ sơ thật. Khi ghép #28, chỉ bật `apiBacked` cho nội dung lấy từ API; author của API dùng UUID tài khoản và cờ `verifiedDoctor` của server.
+- Giữ mã lỗi cấp ngoài cho xác thực; giữ nguyên `errors[]` và `details` để luồng upload ở #28 đọc `FILE_TOO_LARGE`/`UNSUPPORTED_FILE_TYPE` từ từng lỗi trường, không thay mã xác thực bằng mã chi tiết. Khi giải quyết conflict cần giữ cơ chế chống phản hồi phiên cũ và cache bookmark theo tài khoản của #27.
+- `403 ACCOUNT_SUSPENDED` từ login/2FA/passkey giữ `details.suspendedUntil` trong bộ nhớ dù đã xóa credentials; trang tạm khóa hiển thị thời hạn GMT+7. `null` là vô thời hạn; thiếu trường không được diễn giải thành vô thời hạn. Đăng nhập phiên mới hoặc xóa phiên xóa luôn thông tin này.
+
+### Giới hạn contract cho tạm khóa giữa phiên
+
+`JwtBlacklistFilter` và `RefreshSessionService` trên backend `main` trả chung `401 TOKEN_REVOKED`, không kèm lý do hoặc thời hạn, cho nhiều trường hợp: tạm khóa, xóa tài khoản, thu hồi phiên hoặc hết hiệu lực theo cutoff. Frontend xử lý bằng xóa phiên và yêu cầu đăng nhập lại; chỉ chuyển `/suspended` khi nhận được bằng chứng `ACCOUNT_SUSPENDED` hoặc profile `SUSPENDED`. Không thử refresh token đã bị thu hồi để đoán lý do.
+
+Vì vậy yêu cầu tự động nhận biết tài khoản bị khóa **ngay giữa phiên** vẫn cần Backend/Docs thống nhất tín hiệu phân biệt. Hiển thị thời hạn khi đăng nhập lại đã có đủ dữ liệu; điều đó không chứng minh tiêu chí giữa phiên đã hoàn tất. Không đánh dấu DoD tương ứng đã đạt.

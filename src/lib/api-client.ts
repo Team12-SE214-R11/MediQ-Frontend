@@ -9,13 +9,15 @@ export class HttpApiError extends Error {
   status: number
   code: string
   errors: ApiErrorDetail[]
+  details: Record<string, unknown> | null
 
-  constructor(status: number, message: string, code = 'REQUEST_FAILED', errors: ApiErrorDetail[] = []) {
+  constructor(status: number, message: string, code = 'REQUEST_FAILED', errors: ApiErrorDetail[] = [], details: Record<string, unknown> | null = null) {
     super(message)
     this.name = 'HttpApiError'
     this.status = status
     this.code = code
     this.errors = errors
+    this.details = details
   }
 
   fieldError(field: string) {
@@ -23,7 +25,7 @@ export class HttpApiError extends Error {
   }
 }
 
-type ErrorBody = { code?: string; message?: string; errors?: ApiErrorDetail[] }
+type ErrorBody = { code?: string; message?: string; errors?: ApiErrorDetail[] | null; details?: Record<string, unknown> | null }
 type SessionResponse = components['schemas']['SessionResponse']
 type SessionRequestConfig = AxiosRequestConfig & { _retry?: boolean; skipAuthRefresh?: boolean; _sessionVersion?: number }
 type PendingTwoFactorResponse = components['schemas']['PendingTwoFactorResponse']
@@ -65,7 +67,7 @@ function toApiError(error: AxiosError<ErrorBody>) {
   if (!error.response) return new HttpApiError(0, 'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.', 'NETWORK_ERROR')
   const body = error.response?.data
   const detail = body?.errors?.[0]
-  return new HttpApiError(error.response?.status ?? 0, detail?.message ?? body?.message ?? error.message, body?.code ?? detail?.code, body?.errors ?? [])
+  return new HttpApiError(error.response?.status ?? 0, detail?.message ?? body?.message ?? error.message, body?.code ?? detail?.code, body?.errors ?? [], body?.details ?? null)
 }
 
 http.interceptors.request.use((config) => {
@@ -103,7 +105,8 @@ http.interceptors.response.use(
     // Phản hồi của phiên cũ không được đăng xuất hoặc khoá phiên đăng nhập mới.
     if (config?._sessionVersion !== undefined && config._sessionVersion !== useAuthStore.getState().sessionVersion) throw apiError
     if (apiError.status === 403 && apiError.code === 'ACCOUNT_SUSPENDED') {
-      useAuthStore.getState().markSuspended()
+      const suspendedUntil = apiError.details?.suspendedUntil
+      useAuthStore.getState().markSuspended(typeof suspendedUntil === 'string' || suspendedUntil === null ? suspendedUntil : undefined)
       clearRemoteSession()
       throw apiError
     }

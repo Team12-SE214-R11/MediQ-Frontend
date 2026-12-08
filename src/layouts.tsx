@@ -453,6 +453,7 @@ export function SuspendedPage() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const isInitializing = useAuthStore((state) => state.isInitializing)
   const suspensionDetected = useAuthStore((state) => state.suspensionDetected)
+  const suspendedUntil = useAuthStore((state) => state.suspendedUntil)
   const clearSession = useAuthStore((state) => state.clearSession)
   const navigate = useNavigate()
   const logout = useLogout()
@@ -469,12 +470,15 @@ export function SuspendedPage() {
       navigate('/login', { replace: true })
     }
   }
+  const untilLabel = suspendedUntil && Number.isFinite(Date.parse(suspendedUntil))
+    ? new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(suspendedUntil))
+    : undefined
   return (
     <div className="min-h-dvh bg-neutral-50 py-12">
       <Centered icon={<ShieldAlert />} title="Tài khoản đang bị tạm khoá">
         <div className="rounded-md bg-danger-100 p-4 text-left text-danger-700">
           <p>Tài khoản của bạn đang bị tạm khoá theo quyết định quản trị.</p>
-          <p className="mt-1">Vui lòng liên hệ hỗ trợ để biết lý do và thời hạn cụ thể.</p>
+          <p className="mt-1">{untilLabel ? `Thời hạn tạm khóa: đến ${untilLabel} (GMT+7).` : suspendedUntil === null ? 'Thời hạn tạm khóa: vô thời hạn.' : 'Máy chủ chưa cung cấp thời hạn tạm khóa. Vui lòng liên hệ hỗ trợ để biết thêm thông tin.'}</p>
         </div>
         <p>Trong thời gian này bạn không thể đọc hay đăng nội dung. Nếu cho rằng có nhầm lẫn, hãy gửi khiếu nại tới <span className="font-semibold">support@mediq.example</span>.</p>
         <Button variant="outline" onClick={leave}>{isAuthenticated ? 'Đăng xuất' : 'Quay lại đăng nhập'}</Button>

@@ -128,9 +128,6 @@ export function DoctorBadge({ account, size = 'sm' }: { account?: Account; size?
           )}
           <p className="mt-3">Chứng chỉ hành nghề đã được Ban Quản trị MediQ thẩm định.</p>
         </div>
-        <Link to={`/doctor/${account!.id}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline" onClick={() => setOpen(false)}>
-          Xem hồ sơ bác sĩ
-        </Link>
       </Modal>
     </>
   )
@@ -145,7 +142,7 @@ export function AuthorLine({ account, date, edited, size = 36 }: { account?: Acc
       <Avatar name={displayNameOf(account)} src={account?.avatar} size={size} ring={doctor} />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {deleted ? name : <Link to={doctor ? `/doctor/${account.id}` : `/users/${account.username}`} className="min-w-0 truncate hover:underline">{name}</Link>}
+          {deleted ? name : <Link to={`/users/${account.username}`} className="min-w-0 truncate hover:underline">{name}</Link>}
           <DoctorBadge account={account} />
         </div>
         <p className="text-caption text-neutral-500">
@@ -255,7 +252,21 @@ export function VoteControl({ targetType, targetId }: { targetType: 'article' | 
   )
 }
 
-export function BookmarkButton({ postId, targetType, compact, initialBookmarked = false }: { postId: string; targetType: 'QUESTION' | 'ARTICLE'; compact?: boolean; initialBookmarked?: boolean }) {
+type BookmarkButtonProps = {
+  postId: string
+  targetType: 'QUESTION' | 'ARTICLE'
+  compact?: boolean
+  initialBookmarked?: boolean
+  apiBacked?: boolean
+}
+
+/** Chỉ nội dung lấy từ API được phép gửi thao tác lưu lên máy chủ. */
+export function BookmarkButton({ apiBacked = false, ...props }: BookmarkButtonProps) {
+  if (!apiBacked) return null
+  return <ApiBookmarkButton {...props} />
+}
+
+function ApiBookmarkButton({ postId, targetType, compact, initialBookmarked = false }: Omit<BookmarkButtonProps, 'apiBacked'>) {
   const me = useAuthStore((state) => state.currentUser)
   const mutation = useBookmarkMutation()
   const { bookmarked: saved, pending } = useBookmarkStatus(targetType, postId, initialBookmarked)
