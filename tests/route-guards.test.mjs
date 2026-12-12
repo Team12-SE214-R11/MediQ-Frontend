@@ -9,15 +9,15 @@ const source = await readFile(new URL('../src/layouts.tsx', import.meta.url), 'u
 const { code } = await transformWithOxc(source, 'layouts.tsx', { jsx: { runtime: 'automatic' } })
 const protectedContent = { type: 'protected-content', props: { children: 'Nội dung riêng tư' } }
 
-async function renderGuard(name, { user = null, authenticated = !!user, initializing = false, suspensionDetected = false, suspendedUntil, location = {}, props = {}, events = [] } = {}) {
+async function renderGuard(name, { user = null, authenticated = !!user, initializing = false, suspensionDetected = false, suspendedUntil, location = {}, props = {}, events = [], enteredAsGuest = false } = {}) {
   const state = { currentUser: user, isAuthenticated: authenticated, isInitializing: initializing, suspensionDetected, suspendedUntil, clearSession: () => events.push('clear-session') }
   const dependencies = {
-    react: { useState: () => [false, () => {}], useRef: () => ({}), useEffect: () => {} },
+    react: { useState: (initial) => [typeof initial === 'function' ? enteredAsGuest : initial, () => {}], useRef: () => ({}), useEffect: () => {} },
     'react/jsx-runtime': { Fragment: 'Fragment', jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
     'react-router': {
       Link: 'Link', NavLink: 'NavLink', Navigate: 'Navigate', Outlet: 'Outlet',
       useLocation: () => ({ pathname: '/', search: '', hash: '', ...location }),
-      useNavigate: () => (to, options) => events.push({ to, replace: options?.replace }), useSearchParams: () => [new URLSearchParams('redirect=https://outside.example')],
+      useNavigate: () => (to, options) => events.push({ to, replace: options?.replace }), useSearchParams: () => [new URLSearchParams(location.search ?? 'redirect=https://outside.example')],
     },
     'lucide-react': Object.fromEntries(source.match(/import \{([\s\S]*?)\} from 'lucide-react'/)[1].split(',').map((name) => name.trim()).filter(Boolean).map((name) => [name, name])),
     './components/domain': { DoctorBadge: 'DoctorBadge' },
@@ -25,6 +25,7 @@ async function renderGuard(name, { user = null, authenticated = !!user, initiali
     './components/ui': Object.fromEntries(['Avatar', 'Button', 'Drawer', 'IconButton', 'Modal'].map((name) => [name, name])),
     './features/notifications/NotificationItem': { NotificationItem: 'NotificationItem' },
     './lib/utils': { cn: (...values) => values.filter(Boolean).join(' '), formatDate: (value) => value },
+    './lib/auth-redirect': { safeLoginRedirect },
     './mock/store': { api: {}, unreadCount: () => 0, useDb: () => ({}), useStore: () => null, clearRemoteSession: () => events.push('clear-remote-session'), useCurrentUser: () => { throw new Error('Guard must not trust the persisted prototype account') } },
     './lib/api-client': { apiClient: { logout: async () => events.push('server-logout') } },
     './store/auth': { useAuthStore: (selector) => selector(state) },
@@ -114,6 +115,17 @@ test('GuestOnly routes existing sessions to their role home regardless of the re
   for (const user of [normal, doctor]) assert.equal((await renderGuard('GuestOnly', { user })).props.to, '/')
   assert.equal((await renderGuard('GuestOnly', { user: admin })).props.to, '/admin')
   assert.equal(await renderGuard('GuestOnly'), protectedContent)
+})
+
+test('GuestOnly preserves the login return path when a guest becomes authenticated', async () => {
+  const target = '/profile/saved?view=all#saved'
+  for (const user of [normal, doctor]) {
+    const result = await renderGuard('GuestOnly', { user, enteredAsGuest: true, location: { search: `?redirect=${encodeURIComponent(target)}` } })
+    assert.equal(result.props.to, target)
+    assert.equal(result.props.replace, true)
+  }
+  assert.equal((await renderGuard('GuestOnly', { user: admin, enteredAsGuest: true, location: { search: `?redirect=${encodeURIComponent(target)}` } })).props.to, '/admin')
+  assert.equal((await renderGuard('GuestOnly', { user: normal, enteredAsGuest: true })).props.to, '/')
 })
 
 test('SuspendedPage displays the real suspended session without a redirect loop', async () => {

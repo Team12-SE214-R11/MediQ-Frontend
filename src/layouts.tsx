@@ -32,6 +32,7 @@ import { Footer } from './components/footer'
 import { Avatar, Button, Drawer, IconButton, Modal } from './components/ui'
 import { NotificationItem } from './features/notifications/NotificationItem'
 import { cn } from './lib/utils'
+import { safeLoginRedirect } from './lib/auth-redirect'
 import { api, unreadCount, useCurrentUser, useDb, useStore } from './mock/store'
 import { apiClient } from './lib/api-client'
 import { useAuthStore } from './store/auth'
@@ -74,13 +75,21 @@ function SessionLoading() {
 }
 
 export function GuestOnly({ children }: { children: ReactNode }) {
+  const isInitializing = useAuthStore((state) => state.isInitializing)
+  // Chỉ ghi nhận trạng thái khi bootstrap xong, tránh xem phiên đang khôi phục là khách.
+  return isInitializing ? <SessionLoading /> : <GuestSessionGuard>{children}</GuestSessionGuard>
+}
+
+function GuestSessionGuard({ children }: { children: ReactNode }) {
   const me = useAuthStore((state) => state.currentUser)
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
-  const isInitializing = useAuthStore((state) => state.isInitializing)
   const suspensionDetected = useAuthStore((state) => state.suspensionDetected)
-  if (isInitializing) return <SessionLoading />
+  const [params] = useSearchParams()
+  const [enteredAsGuest] = useState(() => !isAuthenticated || !me)
   if (suspensionDetected) return <Navigate to="/suspended" replace />
-  if (isAuthenticated && me) return <Navigate to={me.status === 'SUSPENDED' ? '/suspended' : me.role === 'ADMIN' ? '/admin' : '/'} replace />
+  // Store đổi đồng bộ khi login, trước navigate của form: guard phải giữ cùng đích quay lại.
+  // Phiên đã có từ lúc mở màn xác thực vẫn về trang chủ theo vai trò.
+  if (isAuthenticated && me) return <Navigate to={me.status === 'SUSPENDED' ? '/suspended' : me.role === 'ADMIN' ? '/admin' : enteredAsGuest ? safeLoginRedirect(params.get('redirect')) : '/'} replace />
   return children
 }
 

@@ -12,6 +12,19 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
+      '/media/avatars/': {
+        target: 'http://localhost:9000',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/media\/avatars\//, '/mediq-public/avatars/'),
+        configure: (proxy) => {
+          // Avatar công khai không gửi token ứng dụng tới MinIO, giống gateway Nginx.
+          proxy.on('proxyReq', (request) => request.removeHeader('authorization'))
+        },
+      },
+      '/media/content/': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
     },
   },
 })
