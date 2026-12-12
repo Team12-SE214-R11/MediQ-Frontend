@@ -26,11 +26,11 @@ Backend tại `12dbe87` đã có các endpoint bác sĩ/bookmark và danh sách 
 
 ### Danh sách bài viết theo bác sĩ
 
-Backend đã chọn endpoint riêng `GET /doctors/{userId}/articles`, thay cho đề xuất `GET /articles?authorId=...`. [Docs PR #106](https://github.com/Team12-SE214-R11/MediQ-Docs/pull/106) được cập nhật theo endpoint đã triển khai để bổ sung OpenAPI và các ca nghiệm thu tương ứng; cần review/merge contract này.
+Backend đã chọn endpoint riêng `GET /doctors/{userId}/articles`, thay cho đề xuất `GET /articles?authorId=...`. Contract đã được công bố qua [Docs PR #107](https://github.com/Team12-SE214-R11/MediQ-Docs/pull/107), `main` tại `df63ac8`. [Docs PR #106](https://github.com/Team12-SE214-R11/MediQ-Docs/pull/106) bổ sung diễn giải chi tiết và các ca nghiệm thu tương ứng; không còn chờ PR #106 để có route trong OpenAPI.
 
 `userId` là UUID tài khoản; backend áp dụng quyền xem hồ sơ, giữ bài viết `ACTIVE` của bác sĩ đã bị thu hồi xác minh và loại nội dung đã xóa. Cursor hiện tại dùng thời điểm/id bài viết, không được mô tả là đã ràng buộc với tác giả/tag. Frontend khởi tạo lại query khi đổi bác sĩ. Endpoint trả `Cache-Control: no-store`; không sửa `GET /articles` hoặc tự thêm `authorId`.
 
-Types đã được sinh bằng `openapi-typescript 7.13.0` với TypeScript `5.9.3` từ Docs PR #106 commit `98d1ac2`; adapter dùng kiểu response của operation `listDoctorArticles`. Sau khi contract được merge, chạy lại `pnpm api:types` với checkout Docs tương ứng. Các thay đổi mô tả consent/search đi kèm trong file generated đến từ Docs hiện hành, không phải contract mới tự viết ở frontend.
+File generated dùng đúng types đã công bố tại frontend `main` `49f6f4e`, theo Docs `df63ac8`; adapter dùng kiểu response của operation `listDoctorArticles`. Có thể tái sinh bằng `pnpm api:types` với checkout Docs tương ứng (`openapi-typescript 7.13.0`, TypeScript `5.9.3`). Không giữ bản types của đề xuất khi `main` đã công bố contract tương đương.
 
 ### Nhận biết tạm khóa ngay giữa phiên
 
@@ -46,7 +46,7 @@ Các dữ liệu kiểm tra là dữ liệu tổng hợp; không đưa credentia
 | --- | --- | --- |
 | Regression tự động | **144/144 tests đạt**: auth/refresh, redirect/guards, phản hồi phiên cũ, lỗi trường `422`, doctor DTO/visibility/consent, quyền riêng tư/badge, pagination bài viết bằng observer thật và bookmark/rollback/phân trang/cache tài khoản. Frozen install, lint, TypeScript/build và diff check đạt. | Build còn cảnh báo kích thước bundle >500 kB; không có lỗi build. |
 | Backend và CSDL thật | 25 bookmark qua hai trang 20+5; tombstone; bài viết bác sĩ qua hai trang 20+4, đúng tác giả và không có bài xóa; cursor sai trả `422`; hồ sơ ẩn/thu hồi; avatar; owner/Admin/consent; `403 ACCOUNT_SUSPENDED` và thời hạn GMT+7; đăng nhập quay lại route bảo vệ. | Kiểm tra cục bộ trên backend `12dbe87` và PostgreSQL/Redis/MinIO. Backend build dùng `-DskipTests`; không tuyên bố đã chạy toàn bộ test backend. |
-| Trình duyệt với backend thật | Chromium và Firefox đều đạt 6 nhóm kịch bản; thêm 4 lượt đồng bộ bookmark (2 trình duyệt × 1440px/390px), kiểm tra Saved → feed/chi tiết, chi tiết → feed/Saved, khóa thao tác lặp và dữ liệu đã lưu trên API. Không có lỗi runtime/tràn ngang quan sát được. | Cùng source frontend tại `991eb13`; không coi kiểm tra tablet bằng fixture là bằng chứng tablet với backend thật. |
+| Trình duyệt với backend thật | Chromium và Firefox đều đạt 6 nhóm kịch bản; thêm 4 lượt đồng bộ bookmark (2 trình duyệt × 1440px/390px), kiểm tra Saved → feed/chi tiết, chi tiết → feed/Saved, khóa thao tác lặp và dữ liệu đã lưu trên API. Không có lỗi runtime/tràn ngang quan sát được. | Mã chạy trình duyệt tại `991eb13`; sau đó `699c973` chỉ đồng bộ types từ main và chạy lại 144 tests. Không coi kiểm tra tablet bằng fixture là bằng chứng tablet với backend thật. |
 | Kiểm tra trước đây bằng fixture | Chromium/Firefox, desktop 1440px, tablet 820px, mobile 390px; các trạng thái loading/error/empty và phục hồi bookmark lỗi. | Phản hồi giả lập đúng dạng OpenAPI; chỉ bổ sung độ phủ UI, không thay thế bằng chứng endpoint/CSDL thật. |
 
 Các lệnh kiểm tra của repository:
@@ -74,7 +74,7 @@ Kết quả máy đọc được nằm trong [bằng chứng Chromium](verificat
 
 ## Việc còn lại sau PR #27
 
-- [ ] Docs PR #106 được review/merge cho endpoint `/doctors/{userId}/articles` đã triển khai.
+- [ ] Review phần diễn giải và ca nghiệm thu bổ sung tại Docs PR #106; contract endpoint đã có trên `main` qua #107.
 - [ ] Backend/Docs thống nhất tín hiệu tài khoản bị khóa giữa phiên và frontend hoàn tất kiểm tra điều hướng `/suspended` tương ứng.
 - [x] Hoàn tất kiểm tra cục bộ trên cùng source frontend sau tích hợp component chung và lưu bằng chứng trình duyệt. CI của PR tiếp nối được ghi theo trạng thái thực trên GitHub.
 - [ ] Khoa/Dũng review các sửa lỗi trong PR tiếp nối; QA ghi nhận giới hạn tạm khóa giữa phiên khi nghiệm thu Gate 2.
