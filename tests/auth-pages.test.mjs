@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
 import { transformWithOxc } from 'vite'
+import { safeLoginRedirect } from '../src/lib/auth-redirect.ts'
 
 const source = await readFile(new URL('../src/pages/auth.tsx', import.meta.url), 'utf8')
 const { code } = await transformWithOxc(source, 'auth.tsx', { jsx: { runtime: 'automatic' } })
@@ -62,6 +63,7 @@ async function createPage(name, { query = '', api = {} } = {}) {
     '../mock/store': { useStore, clearRemoteSession: () => { remoteClears++ } },
     '../lib/api-client': { apiClient: client, fromBase64Url: () => {}, toBase64Url: () => {} },
     '../app/session': { applySession: () => {}, loadProfile: () => client.getMe() },
+    '../lib/auth-redirect': { safeLoginRedirect },
   }
   const context = createContext({ setTimeout: (fn) => { timers.set(++timerId, fn); return timerId }, clearTimeout: (id) => timers.delete(id) })
   const module = new SourceTextModule(code, { context })
@@ -152,3 +154,20 @@ test('2FA return-to-login clears pending state without calling authenticated log
   assert.equal(page.remoteClears(), 1)
   assert.equal(page.calls.filter(({ method }) => method === 'logout').length, 0)
 })
+
+for (const name of ['LoginPage', 'TwoFactorPage']) {
+  test(`${name} preserves the local return path after successful authentication`, async () => {
+    const target = '/articles/synthetic-id?tab=references#section-2'
+    const session = async () => ({ role: 'NORMAL_USER' })
+    const page = await createPage(name, { query: `redirect=${encodeURIComponent(target)}`, api: { login: session, verifyTwoFactor: session } })
+    await page.find((node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    assert.deepEqual(page.navigations, [target])
+  })
+
+  test(`${name} refuses an external return URL after successful authentication`, async () => {
+    const session = async () => ({ role: 'NORMAL_USER' })
+    const page = await createPage(name, { query: 'redirect=https%3A%2F%2Foutside.example', api: { login: session, verifyTwoFactor: session } })
+    await page.find((node) => node.type === 'form').props.onSubmit({ preventDefault() {} })
+    assert.deepEqual(page.navigations, ['/'])
+  })
+}

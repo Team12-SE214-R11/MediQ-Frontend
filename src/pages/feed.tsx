@@ -388,8 +388,10 @@ function SearchResultCard({ item, q }: { item: GlobalSearchItem; q: string }) {
   if (item.resultType === 'DOCTOR' || item.resultType === 'USER') {
     const isDoctor = item.resultType === 'DOCTOR'
     // Bác sĩ đang hiện hồ sơ cũng nằm trong USERS (verifiedDoctor = true): dẫn tới hồ sơ bác sĩ theo id.
-    const profilePath = isDoctor || item.verifiedDoctor ? `/doctor/${item.id}` : `/users/${item.username}`
-    const authorShape = item.username
+    const suspended = Boolean(item.suspended)
+    const profilePath = !suspended && (isDoctor || item.verifiedDoctor) ? `/doctor/${item.id}` : `/users/${item.username}`
+    // USER bị tạm khoá: chỉ hiện "Tạm khoá", không huy hiệu bác sĩ (hợp đồng 02-search).
+    const authorShape = item.username && !suspended
       ? {
           id: item.id,
           username: item.username,

@@ -6,6 +6,7 @@ import { LIMITS, cn, maskEmail, passwordChecks } from '../lib/utils'
 import { useStore, clearRemoteSession } from '../mock/store'
 import { apiClient, fromBase64Url, toBase64Url } from '../lib/api-client'
 import { applySession, loadProfile } from '../app/session'
+import { safeLoginRedirect } from '../lib/auth-redirect'
 
 function Heading({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
@@ -198,7 +199,7 @@ export function VerifySuccessPage() {
 export function LoginPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const redirect = params.get('redirect')
+  const redirect = params.get('redirect') ? safeLoginRedirect(params.get('redirect')) : null
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const { run, loading, error } = useAction()
@@ -309,7 +310,7 @@ export function TwoFactorPage() {
       const profile = await run(() => loadProfile(result.role), { silent: true })
       if (!profile) return
       applySession(profile, result.role)
-      navigate(result.role === 'ADMIN' ? '/admin' : (params.get('redirect') ?? '/'), { replace: true })
+      navigate(result.role === 'ADMIN' ? '/admin' : safeLoginRedirect(params.get('redirect')), { replace: true })
     } else {
       setDigits(Array(6).fill(''))
       refs.current[0]?.focus()

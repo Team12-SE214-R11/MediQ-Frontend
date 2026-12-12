@@ -11,10 +11,14 @@ interface AuthState {
   currentUser: AuthUser | null
   isAuthenticated: boolean
   isInitializing: boolean
-  setAccessToken: (token: string | null, role?: AuthRole | null) => void
+  suspensionDetected: boolean
+  suspendedUntil: string | null | undefined
+  sessionVersion: number
+  setAccessToken: (token: string | null, role?: AuthRole | null, preserveSessionVersion?: boolean) => void
   setCurrentUser: (user: AuthUser | null) => void
   finishInitialization: () => void
   clearSession: () => void
+  markSuspended: (suspendedUntil?: string | null) => void
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
@@ -23,8 +27,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   currentUser: null,
   isAuthenticated: false,
   isInitializing: true,
-  setAccessToken: (accessToken, currentRole = null) => set({ accessToken, currentRole, isAuthenticated: !!accessToken }),
+  suspensionDetected: false,
+  suspendedUntil: undefined,
+  sessionVersion: 0,
+  setAccessToken: (accessToken, currentRole = null, preserveSessionVersion = false) => set((state) => ({ accessToken, currentRole, isAuthenticated: !!accessToken, sessionVersion: state.sessionVersion + (preserveSessionVersion ? 0 : 1), ...(accessToken ? { suspensionDetected: false, suspendedUntil: undefined } : {}) })),
   setCurrentUser: (currentUser) => set({ currentUser, isAuthenticated: !!currentUser }),
   finishInitialization: () => set({ isInitializing: false }),
-  clearSession: () => set({ accessToken: null, currentRole: null, currentUser: null, isAuthenticated: false }),
+  clearSession: () => set((state) => ({ accessToken: null, currentRole: null, currentUser: null, isAuthenticated: false, suspensionDetected: false, suspendedUntil: undefined, sessionVersion: state.sessionVersion + 1 })),
+  markSuspended: (suspendedUntil) => set((state) => ({ accessToken: null, currentRole: null, currentUser: null, isAuthenticated: false, suspensionDetected: true, suspendedUntil, sessionVersion: state.sessionVersion + 1 })),
 }))
