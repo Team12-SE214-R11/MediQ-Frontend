@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { doctorApi, type VisibilityRequest } from '../api/doctors'
 import { HttpApiError } from '../api/client'
 import { useAuthStore } from '../store/auth'
@@ -41,4 +41,15 @@ export function useDoctorProfile(userId: string | undefined) {
   })
 
   return { viewer, profile, user, visibility, loading: profile.isPending || (!admin && user.isPending) }
+}
+
+export function useDoctorArticles(userId: string | undefined, enabled: boolean) {
+  const viewerId = useAuthStore((state) => state.currentUser?.id)
+  return useInfiniteQuery({
+    queryKey: ['doctor-articles', viewerId, userId],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) => doctorApi.listArticles(userId!, pageParam, signal),
+    getNextPageParam: (last) => (last.hasMore && last.nextCursor ? last.nextCursor : undefined),
+    enabled: enabled && !!viewerId && !!userId,
+  })
 }

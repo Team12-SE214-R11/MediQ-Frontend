@@ -87,6 +87,7 @@ async function createPage({ viewer = { id: viewerId, role: 'NORMAL_USER' }, data
         else mutation.setOptions(options)
         return { ...mutation.getCurrentResult(), mutateAsync: (input) => mutation.mutate(input), reset: () => mutation.reset() }
       },
+      useInfiniteQuery: () => ({ data: { pages: [{ items: [{ id: 'article-1' }] }] }, isPending: false, error: null }),
       useQueryClient: () => client,
     },
     '../api/doctors': api,
@@ -104,7 +105,7 @@ async function createPage({ viewer = { id: viewerId, role: 'NORMAL_USER' }, data
     'react-router': { Link: 'Link', useParams: () => ({ userId: doctorId }) },
     'lucide-react': { ShieldCheck: 'ShieldCheck' },
     '../api/client': { HttpApiError },
-    '../components/domain': { Disclaimer: 'Disclaimer' },
+    '../components/domain': { ArticleCard: 'ArticleCard', Disclaimer: 'Disclaimer' },
     '../components/ui': { ...ui, toast: { success: (message) => toasts.push(message) } },
     '../hooks/use-doctor-profile': hooks,
     '../layouts': { NotFoundPage: 'NotFoundPage' },
@@ -154,14 +155,23 @@ test('doctor API uses account UUID paths and forwards cancellation signals', asy
   assert.ok(requests.every((request) => request.method === 'GET' && request.signal === signal))
 })
 
-test('doctor articles remain explicitly unavailable until author filtering is contracted', async (t) => {
+test('doctor articles come from the doctor articles endpoint', async (t) => {
   const page = await createPage()
   t.after(() => page.dispose())
   await page.ready()
   assert.match(page.content(), /Bài viết chuyên môn \(\s*8\s*\)/)
-  assert.match(page.content(), /Danh sách bài viết hiện chưa khả dụng/)
+  assert.ok(page.find((node) => node.type === 'ArticleCard' && node.props.item.id === 'article-1'))
+  assert.doesNotMatch(page.content(), /chưa khả dụng/)
   assert.deepEqual(page.requests.map((request) => request.url).sort(), [`/doctors/${doctorId}`, `/users/${doctorId}`].sort())
   assert.ok(page.requests.every((request) => request.signal instanceof AbortSignal))
+})
+
+test('doctorApi.listArticles calls /doctors/{id}/articles with the cursor', async () => {
+  const requests = []
+  const { doctorApi } = await loadModule(apiSource, { './client': { apiRequest: async (config) => { requests.push(config); return {} } } })
+  await doctorApi.listArticles(doctorId, 'next-cursor')
+  assert.equal(requests[0].url, `/doctors/${doctorId}/articles`)
+  assert.equal(requests[0].params.cursor, 'next-cursor')
 })
 
 test('admin reads the doctor DTO without calling the member-only users API', async (t) => {
