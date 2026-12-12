@@ -749,13 +749,19 @@ export function Lightbox({ images, start, onClose }: { images: Array<string | Im
           href={current.original}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={(e) => {
+            if (!isPendingPreview(current.original)) return
+            e.preventDefault()
+            // Cửa sổ mới không gửi được Bearer nên tải blob rồi mở bằng object URL.
+            apiClient.fetchPreviewBlob(current.original).then((blob) => window.open(URL.createObjectURL(blob), '_blank', 'noopener')).catch(() => undefined)
+          }}
           className="ml-2 inline-flex h-11 items-center gap-1.5 rounded-md border border-neutral-300 px-3 text-body-md font-semibold text-primary-700 hover:bg-neutral-100"
         >
           <ExternalLink className="size-4" aria-hidden />Xem ảnh gốc
         </a>
       </div>
       <div className="flex h-[55dvh] items-center justify-center overflow-auto rounded-md bg-primary-950">
-        <img src={current.display} alt={`Ảnh đính kèm số ${index + 1}`} className="max-h-full max-w-full transition-transform duration-150" style={{ transform: `scale(${zoom}) rotate(${rotate}deg)` }} />
+        <AuthImage src={current.display} alt={`Ảnh đính kèm số ${index + 1}`} className="max-h-full max-w-full transition-transform duration-150" style={{ transform: `scale(${zoom}) rotate(${rotate}deg)` }} />
       </div>
       {normalized.length > 1 && (
         <div className="mt-3 flex justify-between">
@@ -777,7 +783,7 @@ export function ImageGrid({ images, label = 'Ảnh đính kèm' }: { images: Arr
         {normalized.map((img, i) => (
           <li key={img.key} className="shrink-0">
             <button type="button" onClick={() => setOpen(i)} aria-label={`Phóng to ${label.toLowerCase()} số ${i + 1}`} className="block overflow-hidden rounded-md border border-neutral-200">
-              <img src={img.thumb} alt={`${label} số ${i + 1}`} loading="lazy" className="size-28 object-cover md:size-32" />
+              <AuthImage src={img.thumb} alt={`${label} số ${i + 1}`} className="size-28 object-cover md:size-32" />
             </button>
           </li>
         ))}
@@ -796,8 +802,10 @@ interface UploadQueueItem {
 }
 
 /** Ảnh công khai (/media/content/...) dùng thẳng; URL xem trước ký của ảnh chờ gắn cần Bearer nên tải thành blob (contract 01, mục 1.3). */
-function AuthImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
-  const needsAuth = !src.includes('/media/content/')
+const isPendingPreview = (src: string) => /\/images\/[^/]+\/preview\//.test(src)
+
+function AuthImage({ src, alt, className, style }: { src: string; alt: string; className?: string; style?: React.CSSProperties }) {
+  const needsAuth = isPendingPreview(src)
   const [loaded, setLoaded] = useState<{ src: string; url: string } | null>(null)
   useEffect(() => {
     if (!needsAuth) return
@@ -814,7 +822,7 @@ function AuthImage({ src, alt, className }: { src: string; alt: string; classNam
     }
   }, [src, needsAuth])
   const shown = needsAuth ? (loaded?.src === src ? loaded.url : undefined) : src
-  return shown ? <img src={shown} alt={alt} className={className} /> : <div role="img" aria-label={alt} className={cn(className, 'bg-neutral-100')} />
+  return shown ? <img src={shown} alt={alt} className={className} style={style} /> : <div role="img" aria-label={alt} className={cn(className, 'bg-neutral-100')} />
 }
 
 export function ImageUploader({
