@@ -8,6 +8,7 @@ export default defineConfig({
   server: {
     allowedHosts: ['.ts.net'],
     proxy: {
+      // Spring Boot backend (port 8080) and MinIO public bucket (port 9000).
       '/api/v1': {
         target: 'http://localhost:8080',
         changeOrigin: true,
