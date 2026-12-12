@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { stripTypeScriptTypes } from 'node:module'
 import { test } from 'node:test'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
-import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
+import { MutationObserver, QueryClient, QueryObserver, skipToken } from '@tanstack/react-query'
 import * as icons from 'lucide-react'
 import { transformWithOxc } from 'vite'
 
@@ -63,13 +63,14 @@ async function harness(transport) {
       return observer.getCurrentResult()
     },
     useIsMutating: (filters) => client.isMutating(filters),
+    skipToken,
     useMutation: (options) => {
       const observer = new MutationObserver(client, options)
       return { mutate(input) { mutations.push(observer.mutate(input).catch((error) => error)) } }
     },
   }
   const bookmarks = await loadModule(bookmarkSource, {
-    react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
+    react: { useCallback: (callback) => callback, useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
     '@tanstack/react-query': query,
     '../api/bookmarks': adapter,
     '../components/ui': sharedUi,

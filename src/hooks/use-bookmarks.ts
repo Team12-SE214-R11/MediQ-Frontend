@@ -1,5 +1,5 @@
-import { useInfiniteQuery, useIsMutating, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
-import { useSyncExternalStore } from 'react'
+import { skipToken, useInfiniteQuery, useIsMutating, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useSyncExternalStore } from 'react'
 import { bookmarksApi, type BookmarkInput, type BookmarkItem, type BookmarkPage } from '../api/bookmarks'
 import type { ArticleDetail, TagContentItem } from '../api/client'
 import { toast } from '../components/ui'
@@ -169,7 +169,7 @@ export function useBookmarkStatus(targetType: BookmarkInput['targetType'], targe
   const userId = useAuthStore((state) => state.currentUser?.id ?? null)
   const client = useQueryClient()
   const target = { targetType, targetId }
-  const status = useQuery<boolean>({ queryKey: bookmarkKeys.status(userId, target), enabled: false })
+  const status = useQuery<boolean>({ queryKey: bookmarkKeys.status(userId, target), queryFn: skipToken })
   const list = client.getQueryData<BookmarkPages>(bookmarkKeys.list(userId))
   const pending = useIsMutating({
     mutationKey: bookmarkKeys.mutation(userId),
@@ -179,11 +179,12 @@ export function useBookmarkStatus(targetType: BookmarkInput['targetType'], targe
       return !!input && sameTarget(input, target)
     },
   }) > 0
+  const subscribeContent = useCallback((notify: () => void) => client.getQueryCache().subscribe((event) => {
+    if (event.type === 'updated' && contentKeys(userId, { targetType, targetId }).some((key) => key.every((part, index) => event.query.queryKey[index] === part))) notify()
+  }), [client, userId, targetType, targetId])
   // Phản hồi nội dung mới hơn thay thế overlay; request đang chờ vẫn giữ trạng thái lạc quan.
   const contentBookmarked = useSyncExternalStore(
-    (notify) => client.getQueryCache().subscribe((event) => {
-      if (event.type === 'updated' && contentKeys(userId, target).some((key) => key.every((part, index) => event.query.queryKey[index] === part))) notify()
-    }),
+    subscribeContent,
     () => pending ? undefined : newerContentBookmark(client, userId, target, status.dataUpdatedAt),
     () => undefined,
   )
