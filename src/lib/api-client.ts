@@ -67,6 +67,7 @@ export type QuestionFeedResponse = CleanPage<operations['listQuestions']['respon
 export type QuestionFeedItem = QuestionFeedResponse['items'][number]
 export type QuestionDetail = operations['getQuestionById']['responses'][200]['content']['application/json']
 export type ArticleFeedResponse = CleanPage<operations['listArticles']['responses'][200]['content']['application/json']>
+export type DoctorArticlePage = CleanPage<operations['listDoctorArticles']['responses'][200]['content']['application/json']>
 export type ArticleFeedItem = ArticleFeedResponse['items'][number]
 export type ArticleDetail = operations['getArticleById']['responses'][200]['content']['application/json']
 export type TagListResponse = CleanPage<operations['listTags']['responses'][200]['content']['application/json']>

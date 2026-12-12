@@ -69,6 +69,7 @@ async function harness(transport) {
     },
   }
   const bookmarks = await loadModule(bookmarkSource, {
+    react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
     '@tanstack/react-query': query,
     '../api/bookmarks': adapter,
     '../components/ui': sharedUi,
@@ -164,6 +165,79 @@ test('feed dùng mutation chung: trạng thái pending chặn gửi lặp và l�
   assert.equal(h.render({ bookmarked: true }).props['aria-pressed'], true)
   assert.equal(h.client.getQueryData(h.bookmarks.bookmarkKeys.list('member-a')).pages[0].items.length, 1)
   assert.equal(h.notifications.at(-1)[0], 'error')
+})
+
+test('bookmark cập nhật các cache nội dung và nhận trạng thái mới khi hồ sơ bác sĩ tải lại', async (t) => {
+  let failNext = false
+  const h = await harness((config) => {
+    if (failNext) throw new Error('Không thể lưu lúc này.')
+    return { ...config.data, bookmarkedAt: bookmark.bookmarkedAt }
+  })
+  t.after(h.dispose)
+  const content = { id: target.targetId, bookmarked: false }
+  const detailKey = ['article', target.targetId]
+  const articleKey = ['articles', { size: 20 }]
+  const tagKey = ['tag-contents', 'tag-a']
+  const doctorKey = ['doctor-articles', 'member-a', 'doctor-a']
+  const otherViewerKey = ['doctor-articles', 'member-b', 'doctor-a']
+  h.client.setQueryData(detailKey, content)
+  for (const key of [articleKey, doctorKey, otherViewerKey]) h.client.setQueryData(key, pages([content]))
+  h.client.setQueryData(tagKey, pages([{ ...content, contentType: 'ARTICLE' }]))
+  h.click(h.render({ bookmarked: false }))
+  await h.settle()
+  assert.equal(h.client.getQueryData(detailKey).bookmarked, true)
+  for (const key of [articleKey, tagKey, doctorKey]) {
+    assert.equal(h.client.getQueryData(key).pages[0].items[0].bookmarked, true)
+    assert.equal(h.client.getQueryState(key).isInvalidated, true)
+  }
+  assert.equal(h.client.getQueryData(otherViewerKey).pages[0].items[0].bookmarked, false)
+  assert.equal(h.client.getQueryState(otherViewerKey).isInvalidated, false)
+  assert.equal(h.render({ bookmarked: true }).props['aria-pressed'], true)
+
+  for (const key of [detailKey, articleKey, tagKey, doctorKey]) {
+    h.client.setQueryData(key, h.client.getQueryData(key), { updatedAt: 1 })
+  }
+  h.client.setQueryData(h.bookmarks.bookmarkKeys.status('member-a', target), true, { updatedAt: 2 })
+  const remote = new QueryObserver(h.client, { queryKey: doctorKey, queryFn: async () => pages([{ ...content, bookmarked: false }]) })
+  t.after(() => remote.destroy())
+  await remote.refetch()
+  assert.equal(h.render({ bookmarked: true }).props['aria-pressed'], false)
+  assert.equal(h.client.getQueryData(h.bookmarks.bookmarkKeys.status('member-a', target)), true)
+
+  await h.savedMutation({ ...target, targetId: 'article-other', bookmarked: true })
+  assert.equal(h.render({ bookmarked: true }).props['aria-pressed'], false)
+  failNext = true
+  h.click(h.render({ bookmarked: true }))
+  await h.settle()
+  assert.equal(h.requests.at(-1).data.bookmarked, true)
+  assert.equal(h.render({ bookmarked: true }).props['aria-pressed'], false)
+  assert.equal(h.client.getQueryData(detailKey).bookmarked, false)
+})
+
+test('phản hồi nội dung khởi chạy trước mutation không ghi đè trạng thái bookmark lạc quan', async (t) => {
+  const oldContent = deferred()
+  const mutation = deferred()
+  const h = await harness(() => mutation.promise)
+  t.after(h.dispose)
+  const articleKey = ['articles', { size: 20 }]
+  const content = { id: target.targetId, bookmarked: false }
+  h.client.setQueryData(articleKey, pages([content]))
+  let oldSignal
+  const remote = new QueryObserver(h.client, { queryKey: articleKey, queryFn: ({ signal }) => { oldSignal = signal; return oldContent.promise } })
+  t.after(() => remote.destroy())
+  const oldFetch = remote.refetch()
+  await until(() => !!oldSignal)
+  h.click(h.render({ bookmarked: false }))
+  await until(() => h.requests.length === 1)
+  assert.equal(oldSignal.aborted, true)
+  oldContent.resolve(pages([content]))
+  await oldFetch
+  await tick()
+  assert.equal(h.client.getQueryData(articleKey).pages[0].items[0].bookmarked, true)
+  assert.equal(h.render({ bookmarked: false }).props['aria-pressed'], true)
+  mutation.resolve({ ...target, bookmarked: true, bookmarkedAt: bookmark.bookmarkedAt })
+  await h.settle()
+  assert.equal(h.render({ bookmarked: false }).props['aria-pressed'], true)
 })
 
 test('phản hồi bookmark cũ không đổi trạng thái hay thông báo của tài khoản tiếp theo', async (t) => {

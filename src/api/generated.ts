@@ -640,6 +640,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/doctors/{userId}/articles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Liệt kê bài viết tại hồ sơ bác sĩ
+         * @description Trả bài viết chưa bị xoá của tài khoản bác sĩ `userId`, lọc trên server trước khi phân trang;
+         *     `userId` là UUID Account, không phải username hoặc ID Doctor Profile. Contract đồng bộ với Backend #54/#55.
+         *
+         *     **Quyền truy cập:** người gọi `NORMAL_USER`, `VERIFIED_DOCTOR` hoặc `ADMIN` có tài khoản `ACTIVE`, bắt buộc Bearer token.
+         *     Áp dụng cùng điều kiện xem như `GET /doctors/{userId}`: `404 NOT_FOUND` nếu tài khoản không tồn tại, đã xoá,
+         *     là ADMIN, không có Doctor Profile, chưa từng được duyệt, hoặc hồ sơ bị ẩn với người xem không phải owner/Admin.
+         *     Owner/Admin vẫn đọc được hồ sơ ẩn và danh sách bài tương ứng. Ngoại lệ ADMIN chỉ áp dụng route này;
+         *     `GET /articles`, ArticleDetail và các tương tác Content/Social giữ RBAC hiện tại theo BR-03.
+         *
+         *     - Bài đã xoá không xuất hiện. Bài cũ của bác sĩ bị thu hồi xác minh hoặc tạm khoá vẫn được trả;
+         *       `author.verifiedDoctor` do backend tính khi đọc, không suy diễn badge từ việc có bài trong danh sách.
+         *     - `tagId` tùy chọn, kết hợp AND với tác giả trước giới hạn trang. Không có bài phù hợp trả `200` với `items: []`.
+         *       Không dùng kết quả rỗng để thay cho `404` khi hồ sơ không được phép xem.
+         *     - Thứ tự ổn định `createdAt DESC, id DESC`; `size` mặc định 20, trong khoảng 1..20.
+         *       `nextCursor` là opaque, `null` ở trang cuối; `hasMore` phản ánh tập sau lọc; `totalItems` hiện trả `null`.
+         *       Client giữ nguyên `userId`/`tagId` giữa các trang và bỏ cursor khi đổi bác sĩ/thẻ.
+         *       Cursor hiện chỉ mã hoá vị trí `(createdAt, id)`, không kiểm tra ràng buộc với bộ lọc.
+         *     - UUID hoặc cursor sai định dạng: `422 VALIDATION_FAILED`, `errors[].code = INVALID_FORMAT`;
+         *       `size` ngoài khoảng: `errors[].code = OUT_OF_RANGE`. Lỗi trường ở `errors[].field`.
+         *     - Token của người xem bị tạm khoá/thu hồi trả `401 TOKEN_REVOKED` theo cơ chế phiên chung,
+         *       không có `details.suspendedUntil` ở API đọc này. Response dùng `Cache-Control: no-store` vì phụ thuộc người xem.
+         */
+        get: operations["listDoctorArticles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/doctors/me/visibility": {
         parameters: {
             query?: never;
@@ -650,7 +690,7 @@ export interface paths {
         get?: never;
         /**
          * Ẩn hoặc hiện Doctor Profile của chính mình
-         * @description Chỉ owner có Doctor Profile: gồm VERIFIED_DOCTOR hoặc NORMAL_USER đã REVOKED; ADMIN/người chưa approve bị 403. Account phải ACTIVE. hidden=true ẩn với người khác/Global Search, gỡ liên kết hồ sơ khỏi tên tác giả; owner/Admin vẫn xem. Không đổi role, badge BR-05, trạng thái xác minh, quyền viết Article hoặc Article đã đăng. hidden=false hiện lại; nếu phiên bản đồng ý cũ hơn hiện hành thì consentAccepted phải true, server ghi một bằng chứng đồng ý lại bất biến vào audit_logs trong cùng transaction đổi hidden: action DOCTOR_PROFILE_VISIBILITY_CHANGED, target_type DOCTOR_PROFILE, target_id là doctor_profiles.id, actor_id là owner, metadata gồm hidden=false, consentVersion, consentedAt UTC do server cấp và verificationId của hồ sơ xác minh làm cơ sở profile. Không sửa snapshot consented_at/consent_version lúc nộp hồ sơ. Đồng ý hiệu lực là bằng chứng hợp lệ mới nhất theo thời gian giữa audit receipt của đúng owner/profile và snapshot đồng ý của hồ sơ đã duyệt làm cơ sở profile; kiểm tra phiên bản hiện hành dưới khoá trước khi commit. Đây là quyết định service chặng 3 DV-DEC-01, cần Khoa/Đạt review và làm rõ DB02 A6. Thiếu đồng ý khi cần: 409 CONSENT_REQUIRED, details.consentVersion; trạng thái giữ nguyên. PUT idempotent: đặt trùng trạng thái trả 200, không đổi dữ liệu; chỉ kiểm tra đồng ý lại khi thực sự hiện lại hồ sơ.
+         * @description Chỉ owner có Doctor Profile: gồm VERIFIED_DOCTOR hoặc NORMAL_USER đã REVOKED; ADMIN/người chưa approve bị 403. Account phải ACTIVE. hidden=true ẩn với người khác/Global Search, gỡ liên kết hồ sơ khỏi tên tác giả; owner/Admin vẫn xem. Không đổi role, badge BR-05, trạng thái xác minh, quyền viết Article hoặc Article đã đăng. hidden=false hiện lại; nếu phiên bản đồng ý cũ hơn hiện hành thì consentAccepted phải true, server ghi một bằng chứng đồng ý lại bất biến vào audit_logs trong cùng transaction đổi hidden: action DOCTOR_PROFILE_VISIBILITY_CHANGED, target_type DOCTOR_PROFILE, target_id là doctor_profiles.id, actor_id là owner, metadata gồm hidden=false, consentVersion, consentedAt UTC do server cấp và verificationId của hồ sơ xác minh làm cơ sở profile. Không sửa snapshot consented_at/consent_version lúc nộp hồ sơ. Đồng ý hiệu lực là bằng chứng hợp lệ mới nhất theo thời gian giữa audit receipt của đúng owner/profile và snapshot đồng ý của hồ sơ đã duyệt làm cơ sở profile; kiểm tra phiên bản hiện hành dưới khoá trước khi commit. Đây là quyết định service chặng 3 DV-DEC-01, đã được xác nhận ngày 11/12/2026; DB02 A6 hiểu theo quy ước này. Thiếu đồng ý khi cần: 409 CONSENT_REQUIRED, details.consentVersion; trạng thái giữ nguyên. PUT idempotent: đặt trùng trạng thái trả 200, không đổi dữ liệu; chỉ kiểm tra đồng ý lại khi thực sự hiện lại hồ sơ.
          */
         put: operations["setDoctorProfileVisibility"];
         post?: never;
@@ -1100,10 +1140,14 @@ export interface paths {
          *     - **Phạm vi tìm kiếm theo danh mục (`category`):**
          *       - `QUESTIONS`: `title`, `body` và tên `Tag` gắn kèm của Question `ACTIVE`.
          *       - `ARTICLES`: `title`, `body`, tên `Tag` gắn kèm và tên tác giả của Article `ACTIVE`.
-         *       - `DOCTORS`: `username`, `displayName` của bác sĩ thỏa mãn `BR-05` (`VERIFIED_DOCTOR` + `APPROVED`) và không ẩn hồ sơ (`hidden = false`, `BR-32`).
+         *       - `DOCTORS`: `username`, `displayName` của bác sĩ thỏa mãn `BR-05` (`VERIFIED_DOCTOR` + `APPROVED`) và không ẩn hồ sơ (`hidden = false`, `BR-32`), tài khoản đang `ACTIVE`. Bác sĩ `SUSPENDED` không có trong `DOCTORS` (vẫn tìm được ở `USERS` kèm `suspended = true`).
          *       - `USERS`: `username`, `displayName` của người dùng không phải `ADMIN` và chưa `DELETED`; tài khoản `SUSPENDED` vẫn hiển thị kèm cờ `suspended = true`.
          *       - `TAGS`: tên `Tag` đang tồn tại (`deleted_at IS NULL`, `BR-17`).
          *     - Loại bỏ hoàn toàn mọi nội dung `DELETED`, tài khoản `ADMIN` và `Tag` đã bị xóa. Sắp xếp theo độ liên quan giảm dần.
+         *     - **Ý nghĩa của `ALL` (mặc định):** `ALL` là kết quả **tổng hợp theo mức liên quan** của cả năm loại (`QUESTION`, `ARTICLE`, `DOCTOR`, `USER`, `TAG`), không phải danh sách đầy đủ mọi bản ghi khớp:
+         *       - Mỗi tài khoản chỉ xuất hiện một lần: bác sĩ thỏa điều kiện của `DOCTORS` hiển thị là `DOCTOR` và không lặp lại thành `USER`. `USERS` chọn riêng vẫn liệt kê mọi tài khoản không phải `ADMIN`, kể cả bác sĩ.
+         *       - Chỉ xử lý 100 kết quả đầu tiên (`page * size <= 100`). Trang vượt cửa sổ này trả `items = []`, `totalItems` và `totalPages` vẫn đúng. Muốn xem sâu hơn thì chọn một `category` cụ thể.
+         *       - Điểm `relevanceScore` giữa các loại có thang đo khác nhau, nên thứ tự giữa các loại chỉ mang tính tương đối; thứ tự trong cùng một loại mới đáng tin.
          *
          *     **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
          *     - Tài khoản `ADMIN` không được sử dụng Global Search (`403 ROLE_NOT_ALLOWED`, `BR-03`).
@@ -1793,7 +1837,7 @@ export interface components {
             imageId: string;
             /**
              * Format: uri
-             * @description Đường dẫn URL tải ảnh gốc với độ phân giải đầy đủ
+             * @description Đường dẫn URL tải ảnh gốc với độ phân giải đầy đủ (giữ nguyên điểm ảnh và chất lượng, không encode lại, đã xoá metadata riêng tư)
              * @example https://media.mediq.health/images/original/d3e4f5a6.jpg
              */
             originalUrl: string;
@@ -2268,6 +2312,61 @@ export interface components {
             /** @description Chỉ owner nhận trường này; không truyền cho người xem khác. */
             pendingUpdate?: boolean;
         };
+        schema: {
+            /** @description Danh sách tóm tắt các bài viết ACTIVE theo thứ tự createdAt giảm dần */
+            items: {
+                /**
+                 * Format: uuid
+                 * @example f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b
+                 */
+                id: string;
+                /** @example Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026 */
+                title: string;
+                /**
+                 * @description Đoạn trích ngắn của nội dung không chứa định dạng Markdown
+                 * @example Tăng huyết áp là yếu tố nguy cơ hàng đầu gây đột quỵ và bệnh mạch vành...
+                 */
+                excerpt: string;
+                author: components["schemas"]["AuthorSummary"];
+                tags: components["schemas"]["TagSummary"][];
+                /**
+                 * Format: uri
+                 * @example https://media.mediq.health/images/thumbnail/e4f5a6b7.webp
+                 */
+                thumbnailUrl: string | null;
+                /** @example 42 */
+                upvoteCount: number;
+                /** @example 2 */
+                downvoteCount: number;
+                /**
+                 * @description Điểm đánh giá tổng hợp = upvoteCount - downvoteCount
+                 * @example 40
+                 */
+                score: number;
+                /**
+                 * @description Trạng thái bình chọn hiện tại của người dùng gọi API
+                 * @example UPVOTE
+                 * @enum {string}
+                 */
+                myVote: "UPVOTE" | "DOWNVOTE" | "NONE";
+                /** @example 11 */
+                commentCount: number;
+                /** @example false */
+                edited: boolean;
+                /** @example true */
+                bookmarked: boolean;
+                /**
+                 * Format: date-time
+                 * @example 2026-11-20T14:00:00Z
+                 */
+                createdAt: string;
+                /**
+                 * Format: date-time
+                 * @example null
+                 */
+                updatedAt: string | null;
+            }[];
+        } & WithRequired<components["schemas"]["CursorPaginationResponse"], "items">;
         VisibilityRequest: {
             hidden: boolean;
             /** @description Khi hidden=false và phiên bản đồng ý cũ hơn hiện hành, phải là true. hidden=true không cần đồng ý lại. */
@@ -5048,6 +5147,43 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    listDoctorArticles: {
+        parameters: {
+            query?: {
+                /** @description Con trỏ chuỗi opaque do server cấp cho phân trang cursor-based. Bỏ trống ở trang đầu tiên. */
+                cursor?: components["parameters"]["cursorParam"];
+                /** @description Số lượng bản ghi trên một trang (tối thiểu 1, tối đa 20 theo chuẩn NFR-01.3 & SRS 3.1.4.3, mặc định 20) */
+                size?: components["parameters"]["sizeParam"];
+                /** @description UUID thẻ chuyên khoa; chỉ trả bài của bác sĩ đồng thời gắn thẻ này. */
+                tagId?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Định danh duy nhất UUID của người dùng (Account) */
+                userId: components["parameters"]["userIdParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh sách bài theo tác giả và thẻ, cùng DTO ArticleSummary/phân trang của GET /articles. */
+            200: {
+                headers: {
+                    /** @description Không lưu response phụ thuộc người xem trong HTTP cache. */
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["schema"];
+                };
+            };
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            404: components["responses"]["NotFoundError"];
+            422: components["responses"]["ValidationError"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     setDoctorProfileVisibility: {
         parameters: {
             query?: never;
@@ -6688,7 +6824,7 @@ export interface operations {
             query: {
                 /** @description Từ khóa tìm kiếm (bắt buộc, không rỗng sau trim theo NFR-06.3; hỗ trợ tìm bỏ dấu tiếng Việt) */
                 q: string;
-                /** @description Bộ lọc danh mục kết quả tìm kiếm (mặc định ALL theo REQ-SOC-018 & SD-SOC-05) */
+                /** @description Bộ lọc danh mục kết quả tìm kiếm (mặc định ALL theo REQ-SOC-018 & SD-SOC-05). ALL là kết quả tổng hợp theo mức liên quan, không liệt kê đầy đủ mọi bản ghi: tối đa 100 kết quả đầu, không lặp bác sĩ thành USER, thứ tự giữa các loại chỉ tương đối; xem mô tả endpoint */
                 category?: "ALL" | "QUESTIONS" | "ARTICLES" | "DOCTORS" | "USERS" | "TAGS";
                 /** @description Số thứ tự trang cần lấy trong phân trang offset-based (bắt đầu từ 1, mặc định 1) */
                 page?: components["parameters"]["pageParam"];
@@ -6763,7 +6899,7 @@ export interface operations {
                              */
                             verifiedDoctor?: boolean | null;
                             /**
-                             * @description true nếu tài khoản đang bị tạm khóa SUSPENDED (có khi resultType là DOCTOR hoặc USER)
+                             * @description true nếu tài khoản đang bị tạm khóa SUSPENDED (có khi resultType là DOCTOR hoặc USER; với DOCTOR luôn là false vì bác sĩ SUSPENDED không nằm trong DOCTORS)
                              * @example null
                              */
                             suspended?: boolean | null;
