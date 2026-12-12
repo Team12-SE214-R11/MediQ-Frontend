@@ -152,17 +152,25 @@ for (const suspendedUntil of ['2026-12-10T06:30:00Z', null]) {
   })
 }
 
-test('upload validation preserves specific field codes alongside the primary error code', async () => {
+test('422 validation exposes the specific errors[0].code as error.code and keeps the field list', async () => {
   const client = await createClient((config) => fail(config, 422, {
     code: 'VALIDATION_FAILED', message: 'Dữ liệu không hợp lệ.',
     errors: [{ field: 'file', code: 'FILE_TOO_LARGE', message: 'Ảnh vượt quá giới hạn dung lượng.' }],
     details: { maxBytes: 10485760 },
   }))
-  await assert.rejects(client.api.getMe(), (error) => error.code === 'VALIDATION_FAILED'
+  await assert.rejects(client.api.getMe(), (error) => error.code === 'FILE_TOO_LARGE'
     && error.errors[0].code === 'FILE_TOO_LARGE'
     && error.fieldError('file') === 'Ảnh vượt quá giới hạn dung lượng.'
     && error.details.maxBytes === 10485760)
   assertSessionPreserved(client)
+})
+
+test('a non-422 error keeps the top-level code even when errors[] is present', async () => {
+  const client = await createClient((config) => fail(config, 409, {
+    code: 'CONSENT_REQUIRED', message: 'Cần đồng ý lại.',
+    errors: [{ field: 'x', code: 'OTHER', message: 'm' }], details: { consentVersion: 'v1.1' },
+  }))
+  await assert.rejects(client.api.getMe(), (error) => error.code === 'CONSENT_REQUIRED' && error.details.consentVersion === 'v1.1')
 })
 
 test('a generic 403 does not suspend the account or discard an otherwise valid session', async () => {

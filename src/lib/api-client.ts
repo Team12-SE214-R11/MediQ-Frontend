@@ -67,7 +67,8 @@ function toApiError(error: AxiosError<ErrorBody>) {
   if (!error.response) return new HttpApiError(0, 'Không thể kết nối máy chủ. Vui lòng kiểm tra mạng và thử lại.', 'NETWORK_ERROR')
   const body = error.response?.data
   const detail = body?.errors?.[0]
-  return new HttpApiError(error.response?.status ?? 0, detail?.message ?? body?.message ?? error.message, body?.code ?? detail?.code, body?.errors ?? [], body?.details ?? null)
+  // 422 VALIDATION_FAILED: mã thật nằm ở errors[0].code; các lỗi khác (401/403/409) dùng mã cấp trên.
+  return new HttpApiError(error.response?.status ?? 0, detail?.message ?? body?.message ?? error.message, error.response.status === 422 ? detail?.code ?? body?.code : body?.code ?? detail?.code, body?.errors ?? [], body?.details ?? null)
 }
 
 http.interceptors.request.use((config) => {
