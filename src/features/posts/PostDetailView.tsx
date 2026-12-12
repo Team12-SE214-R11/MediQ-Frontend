@@ -43,7 +43,7 @@ export function PostDetailView({ kind }: { kind: PostKind }) {
   const detail = activeQuery.data
   const firstTagId = detail?.tags[0]?.id ?? ''
   const admin = me?.role === 'ADMIN'
-  const relatedQuery = useInfiniteTagContents(firstTagId, 'ALL', 4)
+  const relatedQuery = useInfiniteTagContents(admin ? '' : firstTagId, 'ALL', 4) // ADMIN nhận 403 ở /tags/{id}/contents
 
   if (activeQuery.isLoading) {
     return (

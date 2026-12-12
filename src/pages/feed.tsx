@@ -578,7 +578,8 @@ export function TagsPage() {
   const [contentType, setContentType] = useState<'ALL' | 'QUESTION' | 'ARTICLE'>('ALL')
 
   const tagsQuery = useTags({ page: tagPage, size: LIMITS.pageSize })
-  const tagContentsQuery = useInfiniteTagContents(selected, contentType)
+  const isAdmin = useCurrentUser()?.role === 'ADMIN'
+  const tagContentsQuery = useInfiniteTagContents(isAdmin ? '' : selected, contentType) // ADMIN nhận 403 ở /tags/{id}/contents
 
   const tags = tagsQuery.data?.items ?? []
   const selectedTagInfo = tagContentsQuery.data?.pages[0]?.tag ?? tags.find((t) => t.id === selected)
