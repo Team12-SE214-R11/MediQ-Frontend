@@ -1,0 +1,51 @@
+{
+  "testedCommit": "4643cbc9d16a01387b8fc03aaf277c03e7d315eb",
+  "frontendMain": "c9c110c",
+  "backendCommit": "12dbe8704d2c9ff185022897ccd2e803c758b84d",
+  "validatedAt": "2026-12-12T12:37:48.200070+00:00",
+  "regressionTests": {
+    "passed": 144,
+    "failed": 0
+  },
+  "checks": [
+    "frozen install",
+    "pnpm test",
+    "pnpm lint",
+    "pnpm build",
+    "git diff --check"
+  ],
+  "bookmarkBrowserResults": [
+    {
+      "browser": "chromium",
+      "width": 1440,
+      "scenario": "Saved removal -> cached feed/detail unsaved -> detail save -> feed/Saved saved; feed pending lock and restore",
+      "articleId": "30000000-0000-4000-8000-000000000024",
+      "persisted": true,
+      "errors": []
+    },
+    {
+      "browser": "chromium",
+      "width": 390,
+      "scenario": "Saved removal -> cached feed/detail unsaved -> detail save -> feed/Saved saved; feed pending lock and restore",
+      "articleId": "30000000-0000-4000-8000-000000000024",
+      "persisted": true,
+      "errors": []
+    },
+    {
+      "browser": "firefox",
+      "width": 1440,
+      "scenario": "Saved removal -> cached feed/detail unsaved -> detail save -> feed/Saved saved; feed pending lock and restore",
+      "articleId": "30000000-0000-4000-8000-000000000024",
+      "persisted": true,
+      "errors": []
+    },
+    {
+      "browser": "firefox",
+      "width": 390,
+      "scenario": "Saved removal -> cached feed/detail unsaved -> detail save -> feed/Saved saved; feed pending lock and restore",
+      "articleId": "30000000-0000-4000-8000-000000000024",
+      "persisted": true,
+      "errors": []
+    }
+  ]
+}

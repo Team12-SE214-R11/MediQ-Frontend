@@ -4,16 +4,14 @@ import {
   type ArticleDetail,
   type ArticleFeedResponse,
   type CommentListResponse,
-  type QuestionDetail,
-  type QuestionFeedResponse,
   type ReplyListResponse,
   type RevisionListResponse,
-  type TagContentsResponse,
   type VoteResult,
   type VoteState,
 } from '../api/client'
 import { toast } from '../components/ui'
 import { LIMITS } from '../lib/utils'
+import { useBookmarkMutation } from './use-bookmarks'
 
 function voteNumeric(state: VoteState): number {
   if (state === 'UPVOTE') return 1
@@ -284,81 +282,9 @@ export function useVoteComment() {
   })
 }
 
+// Giữ tên hook cho các màn xã hội; dùng chung cache theo tài khoản với trang Đã lưu.
 export function useToggleBookmark() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { targetType: 'QUESTION' | 'ARTICLE'; targetId: string; bookmarked: boolean }) =>
-      apiClient.toggleBookmark(input),
-    onMutate: async ({ targetType, targetId, bookmarked }) => {
-      await queryClient.cancelQueries({ queryKey: ['questions'] })
-      await queryClient.cancelQueries({ queryKey: ['articles'] })
-      await queryClient.cancelQueries({ queryKey: ['tag-contents'] })
-      await queryClient.cancelQueries({ queryKey: [targetType === 'QUESTION' ? 'question' : 'article', targetId] })
-
-      const prevQuestion = queryClient.getQueryData<QuestionDetail>(['question', targetId])
-      const prevArticle = queryClient.getQueryData<ArticleDetail>(['article', targetId])
-      const prevQuestions = queryClient.getQueriesData<InfiniteData<QuestionFeedResponse>>({ queryKey: ['questions'] })
-      const prevArticles = queryClient.getQueriesData<InfiniteData<ArticleFeedResponse>>({ queryKey: ['articles'] })
-      const prevTagContents = queryClient.getQueriesData<InfiniteData<TagContentsResponse>>({ queryKey: ['tag-contents'] })
-
-      if (targetType === 'QUESTION' && prevQuestion) {
-        queryClient.setQueryData<QuestionDetail>(['question', targetId], { ...prevQuestion, bookmarked })
-      }
-      if (targetType === 'ARTICLE' && prevArticle) {
-        queryClient.setQueryData<ArticleDetail>(['article', targetId], { ...prevArticle, bookmarked })
-      }
-      for (const [key, data] of prevQuestions) {
-        if (!data || targetType !== 'QUESTION') continue
-        queryClient.setQueryData<InfiniteData<QuestionFeedResponse>>(key, {
-          ...data,
-          pages: data.pages.map((p) => ({
-            ...p,
-            items: p.items.map((it) => (it.id === targetId ? { ...it, bookmarked } : it)),
-          })),
-        })
-      }
-      for (const [key, data] of prevArticles) {
-        if (!data || targetType !== 'ARTICLE') continue
-        queryClient.setQueryData<InfiniteData<ArticleFeedResponse>>(key, {
-          ...data,
-          pages: data.pages.map((p) => ({
-            ...p,
-            items: p.items.map((it) => (it.id === targetId ? { ...it, bookmarked } : it)),
-          })),
-        })
-      }
-      for (const [key, data] of prevTagContents) {
-        if (!data) continue
-        queryClient.setQueryData<InfiniteData<TagContentsResponse>>(key, {
-          ...data,
-          pages: data.pages.map((p) => ({
-            ...p,
-            items: p.items.map((it) => (it.id === targetId ? { ...it, bookmarked } : it)),
-          })),
-        })
-      }
-
-      return { prevQuestion, prevArticle, prevQuestions, prevArticles, prevTagContents }
-    },
-    onError: (error, { targetId }, context) => {
-      if (context?.prevQuestion) queryClient.setQueryData(['question', targetId], context.prevQuestion)
-      if (context?.prevArticle) queryClient.setQueryData(['article', targetId], context.prevArticle)
-      if (context?.prevQuestions) {
-        for (const [k, d] of context.prevQuestions) queryClient.setQueryData(k, d)
-      }
-      if (context?.prevArticles) {
-        for (const [k, d] of context.prevArticles) queryClient.setQueryData(k, d)
-      }
-      if (context?.prevTagContents) {
-        for (const [k, d] of context.prevTagContents) queryClient.setQueryData(k, d)
-      }
-      toast.error(error.message || 'Không thể cập nhật trạng thái lưu.')
-    },
-    onSuccess: (result) => {
-      toast.success(result.bookmarked ? 'Đã lưu vào bộ sưu tập' : 'Đã bỏ lưu')
-      void queryClient.invalidateQueries({ queryKey: ['bookmarks'] })
-    },
-  })
+  return useBookmarkMutation()
 }
 
 export function useInfiniteRootComments(rootType: 'QUESTION' | 'ARTICLE', rootId: string, size = LIMITS.pageSize) {

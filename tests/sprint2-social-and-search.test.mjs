@@ -35,6 +35,7 @@ async function loadHelpers() {
     '../api/client': { apiClient: {} },
     '../components/ui': { toast: { success() {}, error() {}, info() {} } },
     '../lib/utils': utilsModule.namespace,
+    './use-bookmarks': { useBookmarkMutation: () => ({}) },
   }
 
   const linkStub = (specifier) => {

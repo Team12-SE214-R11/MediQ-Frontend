@@ -13,16 +13,18 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
-      // Ảnh nội dung do Spring phục vụ (kiểm tra quyền trong PostgreSQL), giống nginx của backend.
-      '/media/content': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      },
-      // Chỉ avatar đọc ẩn danh thẳng từ MinIO.
-      '/media/avatars': {
+      '/media/avatars/': {
         target: 'http://localhost:9000',
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/media\/avatars/, '/mediq-public/avatars'),
+        rewrite: (path) => path.replace(/^\/media\/avatars\//, '/mediq-public/avatars/'),
+        configure: (proxy) => {
+          // Avatar công khai không gửi token ứng dụng tới MinIO, giống gateway Nginx.
+          proxy.on('proxyReq', (request) => request.removeHeader('authorization'))
+        },
+      },
+      '/media/content/': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
       },
     },
   },

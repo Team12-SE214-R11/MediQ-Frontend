@@ -1,5 +1,6 @@
 export { apiClient, apiRequest, HttpApiError, fromBase64Url, sessionRole, sessionToken, toBase64Url } from '../lib/api-client'
 export type {
+  DoctorArticlePage,
   AdminProfile,
   ApiErrorDetail,
   ArticleDetail,

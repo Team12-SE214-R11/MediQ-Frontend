@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { stripTypeScriptTypes } from 'node:module'
 import { test } from 'node:test'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
-import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
+import { InfiniteQueryObserver, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
 import { transformWithOxc } from 'vite'
 
 const apiSource = stripTypeScriptTypes(await readFile(new URL('../src/api/doctors.ts', import.meta.url), 'utf8'))
@@ -65,6 +65,9 @@ async function createPage({ viewer = { id: viewerId, role: 'NORMAL_USER' }, data
       if (transport) return transport(config, data)
       if (config.url === `/doctors/${doctorId}`) return data.profile
       if (config.url === `/users/${doctorId}`) return data.user
+      if (config.url === `/doctors/${doctorId}/articles`) return data.articlePages?.[config.params.cursor ? 1 : 0] ?? {
+        items: [{ id: 'article-1' }], size: 20, nextCursor: null, hasMore: false,
+      }
       if (config.url === '/doctors/me/visibility') {
         data.profile = { ...data.profile, hidden: config.data.hidden }
         return { hidden: config.data.hidden, consentVersion: 'v1.1', consentedAt: '2026-12-06T00:00:00Z' }
@@ -87,7 +90,14 @@ async function createPage({ viewer = { id: viewerId, role: 'NORMAL_USER' }, data
         else mutation.setOptions(options)
         return { ...mutation.getCurrentResult(), mutateAsync: (input) => mutation.mutate(input), reset: () => mutation.reset() }
       },
-      useInfiniteQuery: () => ({ data: { pages: [{ items: [{ id: 'article-1' }] }] }, isPending: false, error: null }),
+      useInfiniteQuery(options) {
+        const index = queryCursor++
+        if (!observers[index]) {
+          observers[index] = new InfiniteQueryObserver(client, options)
+          subscriptions.push(observers[index].subscribe(() => {}))
+        } else observers[index].setOptions(options)
+        return observers[index].getCurrentResult()
+      },
       useQueryClient: () => client,
     },
     '../api/doctors': api,
@@ -130,7 +140,10 @@ async function createPage({ viewer = { id: viewerId, role: 'NORMAL_USER' }, data
     return [node.type === 'ErrorBanner' ? node.props.message : '', content(node.props?.children), content(node.props?.footer)].join(' ')
   }
   async function ready() {
-    await Promise.all(observers.filter((observer) => observer.options.enabled).map((observer) => client.fetchQuery(observer.options).catch(() => {})))
+    await Promise.all(observers.filter((observer) => observer.options.enabled).map((observer) => observer.refetch()))
+    await settle()
+    render()
+    if (observers[2]?.options.enabled) await observers[2].refetch()
     await settle()
     render()
   }
@@ -162,7 +175,7 @@ test('doctor articles come from the doctor articles endpoint', async (t) => {
   assert.match(page.content(), /Bài viết chuyên môn \(\s*8\s*\)/)
   assert.ok(page.find((node) => node.type === 'ArticleCard' && node.props.item.id === 'article-1'))
   assert.doesNotMatch(page.content(), /chưa khả dụng/)
-  assert.deepEqual(page.requests.map((request) => request.url).sort(), [`/doctors/${doctorId}`, `/users/${doctorId}`].sort())
+  assert.deepEqual(page.requests.map((request) => request.url).sort(), [`/doctors/${doctorId}`, `/users/${doctorId}`, `/doctors/${doctorId}/articles`].sort())
   assert.ok(page.requests.every((request) => request.signal instanceof AbortSignal))
 })
 
@@ -174,11 +187,29 @@ test('doctorApi.listArticles calls /doctors/{id}/articles with the cursor', asyn
   assert.equal(requests[0].params.cursor, 'next-cursor')
 })
 
+test('doctor articles load the next opaque cursor and retain the first page', async (t) => {
+  const data = fixture()
+  data.articlePages = [
+    { items: [{ id: 'article-a' }], size: 20, nextCursor: 'opaque+/cursor=', hasMore: true },
+    { items: [{ id: 'article-b' }], size: 20, nextCursor: null, hasMore: false },
+  ]
+  const page = await createPage({ data })
+  t.after(() => page.dispose())
+  await page.ready()
+  const next = page.find((node) => node.type === 'Button' && node.props.children === 'Tải thêm bài viết')
+  assert.ok(next)
+  next.props.onClick()
+  await until(() => { page.render(); return !!page.find((node) => node.type === 'ArticleCard' && node.props.item.id === 'article-b') })
+  assert.ok(page.find((node) => node.type === 'ArticleCard' && node.props.item.id === 'article-a'))
+  assert.equal(page.requests.at(-1).params.cursor, 'opaque+/cursor=')
+  assert.equal(page.find((node) => node.type === 'Button' && node.props.children === 'Tải thêm bài viết'), undefined)
+})
+
 test('admin reads the doctor DTO without calling the member-only users API', async (t) => {
   const page = await createPage({ viewer: { id: viewerId, role: 'ADMIN' } })
   t.after(() => page.dispose())
   await page.ready()
-  assert.deepEqual(page.requests.map((request) => request.url), [`/doctors/${doctorId}`])
+  assert.deepEqual(page.requests.map((request) => request.url), [`/doctors/${doctorId}`, `/doctors/${doctorId}/articles`])
   assert.match(page.content(), /Bác sĩ mẫu/)
   assert.equal(page.find((node) => node.type === 'SkeletonList'), undefined)
 })
@@ -212,6 +243,7 @@ test('hidden doctor profile never exposes workplace to another member', async (t
   await page.ready()
   assert.ok(page.find((node) => node.type === 'NotFoundPage'))
   assert.doesNotMatch(page.content(), /Bệnh viện mẫu|Tim mạch|1234/)
+  assert.equal(page.requests.some((request) => request.url.endsWith('/articles')), false)
 })
 
 for (const [label, viewer] of [
@@ -260,6 +292,7 @@ for (const status of [404, 422]) {
 test('failed visibility change shows its error without reporting success', async (t) => {
   const page = await createPage({ viewer: { id: doctorId, role: 'VERIFIED_DOCTOR' }, transport: async (config, data) => {
     if (config.method === 'PUT') throw new HttpApiError(503, 'Chưa thể cập nhật hiển thị.')
+    if (config.url.endsWith('/articles')) return { items: [], size: 20, nextCursor: null, hasMore: false }
     return config.url.startsWith('/users/') ? data.user : data.profile
   } })
   t.after(() => page.dispose())
@@ -280,6 +313,7 @@ test('consent-required visibility response asks for acceptance before retrying',
       current.profile = { ...current.profile, hidden: false }
       return { hidden: false, consentVersion: 'v1.1', consentedAt: '2026-12-06T00:00:00Z' }
     }
+    if (config.url.endsWith('/articles')) return { items: [], size: 20, nextCursor: null, hasMore: false }
     return config.url.startsWith('/users/') ? current.user : current.profile
   } })
   t.after(() => page.dispose())

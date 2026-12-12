@@ -1,11 +1,15 @@
 import { skipToken, useInfiniteQuery, useIsMutating, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useSyncExternalStore } from 'react'
 import { bookmarksApi, type BookmarkInput, type BookmarkItem, type BookmarkPage } from '../api/bookmarks'
+import type { ArticleDetail, TagContentItem } from '../api/client'
 import { toast } from '../components/ui'
 import { useAuthStore } from '../store/auth'
 
 type BookmarkTarget = Pick<BookmarkInput, 'targetType' | 'targetId'>
 type BookmarkPages = InfiniteData<BookmarkPage, string | null>
 type RemovedBookmark = { item: BookmarkItem; pageIndex: number; itemIndex: number }
+type ContentItem = Pick<ArticleDetail, 'id' | 'bookmarked'> & Partial<Pick<TagContentItem, 'contentType'>>
+type ContentData = ContentItem | InfiniteData<{ items: ContentItem[] }>
 
 export const bookmarkKeys = {
   all: (userId: string | null) => ['bookmarks', userId] as const,
@@ -16,6 +20,50 @@ export const bookmarkKeys = {
 
 function sameTarget(left: BookmarkTarget, right: BookmarkTarget) {
   return left.targetType === right.targetType && left.targetId === right.targetId
+}
+
+function contentKeys(userId: string | null, target: BookmarkTarget) {
+  return [
+    [target.targetType === 'QUESTION' ? 'question' : 'article', target.targetId],
+    [target.targetType === 'QUESTION' ? 'questions' : 'articles'],
+    ['tag-contents'],
+    ...(target.targetType === 'ARTICLE' ? [['doctor-articles', userId]] : []),
+  ]
+}
+
+function matchesContent(item: ContentItem, target: BookmarkTarget) {
+  return item.id === target.targetId && (!item.contentType || item.contentType === target.targetType)
+}
+
+function updateContent(client: QueryClient, userId: string | null, input: BookmarkInput) {
+  const updateItem = (item: ContentItem) => matchesContent(item, input) ? { ...item, bookmarked: input.bookmarked } : item
+  for (const queryKey of contentKeys(userId, input)) {
+    for (const [key, data] of client.getQueriesData<ContentData>({ queryKey })) {
+      if (!data) continue
+      const updatedAt = client.getQueryState(key)?.dataUpdatedAt ?? 0
+      // Thao tác cục bộ không biến cờ lưu cũ của mục khác thành phản hồi máy chủ mới.
+      client.setQueryData<ContentData>(key, 'pages' in data
+        ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.map(updateItem) })) }
+        : updateItem(data), { updatedAt })
+    }
+  }
+}
+
+function newerContentBookmark(client: QueryClient, userId: string | null, target: BookmarkTarget, updatedAt: number) {
+  let latest = updatedAt
+  let bookmarked: boolean | undefined
+  for (const queryKey of contentKeys(userId, target)) {
+    for (const query of client.getQueryCache().findAll({ queryKey })) {
+      if (query.state.dataUpdatedAt < latest || !query.state.data) continue
+      const data = query.state.data as ContentData
+      const item = 'pages' in data ? data.pages.flatMap((page) => page.items).find((candidate) => matchesContent(candidate, target)) : matchesContent(data, target) ? data : undefined
+      if (item) {
+        latest = query.state.dataUpdatedAt
+        bookmarked = item.bookmarked
+      }
+    }
+  }
+  return bookmarked
 }
 
 export function bookmarkQueryOptions(userId: string | null) {
@@ -43,10 +91,14 @@ export function bookmarkMutationOptions(client: QueryClient, userId: string | nu
     },
     onMutate: async (input: BookmarkInput) => {
       if (!isCurrentUser()) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
-      await client.cancelQueries({ queryKey: bookmarkKeys.list(userId), exact: true })
+      await Promise.all([
+        client.cancelQueries({ queryKey: bookmarkKeys.list(userId), exact: true }),
+        ...contentKeys(userId, input).map((queryKey) => client.cancelQueries({ queryKey })),
+      ])
       if (!isCurrentUser()) throw new Error('Phiên đăng nhập đã thay đổi. Vui lòng thử lại.')
       const statusKey = bookmarkKeys.status(userId, input)
-      const previousStatus = client.getQueryData<boolean>(statusKey)
+      const previousStatus = newerContentBookmark(client, userId, input, client.getQueryState(statusKey)?.dataUpdatedAt ?? 0)
+        ?? client.getQueryData<boolean>(statusKey)
       const removed: RemovedBookmark[] = []
       client.setQueryData<BookmarkPages>(bookmarkKeys.list(userId), (previous) => {
         if (!previous || input.bookmarked) return previous
@@ -62,6 +114,7 @@ export function bookmarkMutationOptions(client: QueryClient, userId: string | nu
           })),
         }
       })
+      updateContent(client, userId, input)
       client.setQueryData(statusKey, input.bookmarked)
       return { previousStatus, removed }
     },
@@ -82,19 +135,25 @@ export function bookmarkMutationOptions(client: QueryClient, userId: string | nu
           }
           return { ...current, pages }
         })
-        client.setQueryData(bookmarkKeys.status(userId, input), context.previousStatus ?? !input.bookmarked)
+        const bookmarked = context.previousStatus ?? !input.bookmarked
+        updateContent(client, userId, { ...input, bookmarked })
+        client.setQueryData(bookmarkKeys.status(userId, input), bookmarked)
       }
       toast.error(error.message || 'Không thể cập nhật nội dung đã lưu. Vui lòng thử lại.')
     },
     onSuccess: (result: Awaited<ReturnType<typeof bookmarksApi.set>>, input: BookmarkInput) => {
       if (!isCurrentUser()) return
+      updateContent(client, userId, { ...input, bookmarked: result.bookmarked })
       client.setQueryData(bookmarkKeys.status(userId, input), result.bookmarked)
       toast.success(result.bookmarked ? 'Đã lưu vào bộ sưu tập' : 'Đã bỏ lưu')
     },
-    onSettled: () => {
+    onSettled: (_result: unknown, _error: unknown, input: BookmarkInput) => {
       // Một lần tải lại sau thao tác cuối cùng tránh làm xuất hiện lại mục đang bỏ lưu.
       if (isCurrentUser() && client.isMutating({ mutationKey: bookmarkKeys.mutation(userId), exact: true }) === 1) {
-        return client.invalidateQueries({ queryKey: bookmarkKeys.all(userId) })
+        return Promise.all([
+          client.invalidateQueries({ queryKey: bookmarkKeys.all(userId) }),
+          ...contentKeys(userId, input).map((queryKey) => client.invalidateQueries({ queryKey })),
+        ])
       }
     },
   }
@@ -120,5 +179,14 @@ export function useBookmarkStatus(targetType: BookmarkInput['targetType'], targe
       return !!input && sameTarget(input, target)
     },
   }) > 0
-  return { bookmarked: status.data ?? (list?.pages.some((page) => page.items.some((item) => sameTarget(item, target))) ? true : initialBookmarked), pending }
+  const subscribeContent = useCallback((notify: () => void) => client.getQueryCache().subscribe((event) => {
+    if (event.type === 'updated' && contentKeys(userId, { targetType, targetId }).some((key) => key.every((part, index) => event.query.queryKey[index] === part))) notify()
+  }), [client, userId, targetType, targetId])
+  // Phản hồi nội dung mới hơn thay thế overlay; request đang chờ vẫn giữ trạng thái lạc quan.
+  const contentBookmarked = useSyncExternalStore(
+    subscribeContent,
+    () => pending ? undefined : newerContentBookmark(client, userId, target, status.dataUpdatedAt),
+    () => undefined,
+  )
+  return { bookmarked: contentBookmarked ?? status.data ?? (list?.pages.some((page) => page.items.some((item) => sameTarget(item, target))) ? true : initialBookmarked), pending }
 }

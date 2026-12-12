@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm'
 import * as query from '@tanstack/react-query'
 import * as jsx from 'react/jsx-runtime'
-import { createElement } from 'react'
+import { createElement, useCallback, useSyncExternalStore } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { transformWithOxc } from 'vite'
 
@@ -53,6 +53,7 @@ async function harness(transport) {
     set: async (input) => { calls.push({ method: 'PUT', input }); return transport ? transport(input) : { ...input, bookmarkedAt: null } },
   }
   const module = await loadModule(hookSource, {
+    react: { useCallback, useSyncExternalStore },
     '@tanstack/react-query': query,
     '../api/bookmarks': { bookmarksApi: api },
     '../components/ui': { toast: { success: (message) => notifications.push({ kind: 'success', message }), error: (message) => notifications.push({ kind: 'error', message }) } },
@@ -123,7 +124,7 @@ test('one failed removal does not restore a different bookmark removed concurren
   requests.b.reject(new Error('Dịch vụ tạm thời gián đoạn.'))
   await b
   assert.deepEqual(h.list(), ['b', 'c'])
-  assert.equal(h.invalidations.length, 1)
+  assert.equal(h.invalidations.filter((key) => key[0] === 'bookmarks').length, 1)
   assert.equal(h.notifications.filter((entry) => entry.kind === 'success').length, 1)
 })
 

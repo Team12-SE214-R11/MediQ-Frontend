@@ -43,6 +43,8 @@ import { useDeleteQuestion } from '../hooks/useQuestions'
 import { useDebouncedValue } from '../hooks/useSearch'
 import { computeNextVote, useRevisions, useToggleBookmark, useVoteArticle, useVoteComment } from '../hooks/useSocialInteractions'
 import { useTags } from '../hooks/useTags'
+import { useBookmarkStatus } from '../hooks/use-bookmarks'
+import { useAuthStore } from '../store/auth'
 import { apiClient } from '../lib/api-client'
 import { mapImageUploadError, useUploadImage } from '../hooks/useUploadImage'
 import { LIMITS, cn, excerpt, formatDateTime, maskLicense, readingMinutes, timeAgo, uid } from '../lib/utils'
@@ -504,42 +506,57 @@ export function BookmarkButton({
   bookmarked?: boolean
   compact?: boolean
 }) {
+  // Dữ liệu prototype chỉ dùng thao tác cục bộ; không gắn hook API vào nhánh này.
+  return targetType
+    ? <ApiBookmarkButton postId={postId} targetType={targetType} initialBookmarked={bookmarked} compact={compact} />
+    : <PrototypeBookmarkButton postId={postId} compact={compact} />
+}
+
+function ApiBookmarkButton({ postId, targetType, initialBookmarked, compact }: {
+  postId: string
+  targetType: 'QUESTION' | 'ARTICLE'
+  initialBookmarked?: boolean
+  compact?: boolean
+}) {
+  const viewer = useAuthStore((state) => state.currentUser)
+  const authenticated = useAuthStore((state) => state.isAuthenticated)
+  const toggleBookmark = useToggleBookmark()
+  const { bookmarked: saved, pending } = useBookmarkStatus(targetType, postId, initialBookmarked)
+  if (!authenticated || !viewer || viewer.status !== 'ACTIVE' || viewer.role === 'ADMIN') return null
+  return <BookmarkControl saved={saved} compact={compact} pending={pending} onToggle={() => {
+    toggleBookmark.mutate({ targetType, targetId: postId, bookmarked: !saved })
+  }} />
+}
+
+function PrototypeBookmarkButton({ postId, compact }: { postId: string; compact?: boolean }) {
   const db = useDb()
   const me = useCurrentUser()
-  const toggleBookmark = useToggleBookmark()
-  const [optimisticSaved, setOptimisticSaved] = useState<boolean | null>(null)
   if (!me || me.role === 'ADMIN') return null
-
-  const isApiMode = targetType !== undefined
-  const saved = isApiMode ? (optimisticSaved ?? Boolean(bookmarked)) : isBookmarked(db, me, postId)
-
-  const toggle = (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (!isApiMode) {
-      try {
-        toast.success(api.toggleBookmark(postId) ? 'Đã lưu vào bộ sưu tập' : 'Đã bỏ lưu')
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'Không thể lưu.')
-      }
-      return
+  return <BookmarkControl saved={isBookmarked(db, me, postId)} compact={compact} onToggle={() => {
+    try {
+      toast.success(api.toggleBookmark(postId) ? 'Đã lưu vào bộ sưu tập' : 'Đã bỏ lưu')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Không thể lưu.')
     }
-    const next = !saved
-    setOptimisticSaved(next)
-    toggleBookmark.mutate(
-      { targetType, targetId: postId, bookmarked: next },
-      { onSettled: () => setOptimisticSaved(null) },
-    )
-  }
+  }} />
+}
+
+function BookmarkControl({ saved, compact, pending = false, onToggle }: {
+  saved: boolean
+  compact?: boolean
+  pending?: boolean
+  onToggle: () => void
+}) {
   const Icon = saved ? BookmarkCheck : Bookmark
   return (
     <button
       type="button"
-      onClick={toggle}
+      disabled={pending}
+      onClick={(event) => { event.preventDefault(); event.stopPropagation(); if (!pending) onToggle() }}
       aria-pressed={saved}
       aria-label={saved ? 'Bỏ lưu' : 'Lưu'}
       className={cn(
-        'inline-flex h-11 items-center gap-2 rounded-md px-2 text-body-md font-semibold transition-colors duration-150 hover:bg-neutral-100',
+        'inline-flex h-11 items-center gap-2 rounded-md px-2 text-body-md font-semibold transition-colors duration-150 hover:bg-neutral-100 disabled:cursor-wait disabled:opacity-60',
         saved ? 'text-badge-gold-dark' : 'text-neutral-700',
       )}
     >
