@@ -346,6 +346,7 @@ function Highlight({ text, q }: { text: string; q: string }) {
   )
 }
 
+const ALL_SEARCH_WINDOW = 100
 type SearchCategory = NonNullable<GlobalSearchParams['category']>
 const SEARCH_CATEGORIES: Array<[SearchCategory, string]> = [
   ['ALL', 'Tất cả'],
@@ -466,6 +467,10 @@ export function SearchPage() {
 
   const tagsQuery = useTags({ page: 1, size: LIMITS.pageSize }, !urlQ)
   const searchQuery = useGlobalSearch({ q: urlQ, category, page, size: LIMITS.pageSize })
+  // `ALL` chỉ xử lý 100 kết quả đầu (contract 02, mục 1.3); trang vượt cửa sổ trả items rỗng dù totalPages lớn hơn.
+  const totalPages = searchQuery.data?.totalPages ?? 0
+  const pageCount = category === 'ALL' ? Math.min(totalPages, Math.ceil(ALL_SEARCH_WINDOW / LIMITS.pageSize)) : totalPages
+  const windowCapped = category === 'ALL' && totalPages > pageCount
 
   const updateSearchParams = (nextQ: string, nextCategory: SearchCategory, nextPage = 1) => {
     const next = new URLSearchParams()
@@ -552,13 +557,18 @@ export function SearchPage() {
                   {results.map((item) => (
                     <SearchResultCard key={`${item.resultType}-${item.id}`} item={item} q={urlQ} />
                   ))}
-                  {searchQuery.data && searchQuery.data.totalPages > 1 && (
+                  {searchQuery.data && pageCount > 1 && (
                     <Pagination
                       page={searchQuery.data.page}
-                      pageCount={searchQuery.data.totalPages}
+                      pageCount={pageCount}
                       onChange={(nextPage) => updateSearchParams(urlQ, category, nextPage)}
                       summary={`${searchQuery.data.totalItems} kết quả`}
                     />
+                  )}
+                  {windowCapped && (
+                    <p className="text-center text-caption text-neutral-500">
+                      Chỉ hiển thị {ALL_SEARCH_WINDOW} kết quả đầu của mục Tất cả. Chọn một danh mục để xem thêm.
+                    </p>
                   )}
                 </>
               )}
