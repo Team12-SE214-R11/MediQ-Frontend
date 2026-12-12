@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useIsMutating, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { skipToken, useInfiniteQuery, useIsMutating, useMutation, useQuery, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { bookmarksApi, type BookmarkInput, type BookmarkItem, type BookmarkPage } from '../api/bookmarks'
 import { toast } from '../components/ui'
 import { useAuthStore } from '../store/auth'
@@ -110,7 +110,7 @@ export function useBookmarkStatus(targetType: BookmarkInput['targetType'], targe
   const userId = useAuthStore((state) => state.currentUser?.id ?? null)
   const client = useQueryClient()
   const target = { targetType, targetId }
-  const status = useQuery<boolean>({ queryKey: bookmarkKeys.status(userId, target), enabled: false })
+  const status = useQuery<boolean>({ queryKey: bookmarkKeys.status(userId, target), queryFn: skipToken })
   const list = client.getQueryData<BookmarkPages>(bookmarkKeys.list(userId))
   const pending = useIsMutating({
     mutationKey: bookmarkKeys.mutation(userId),
