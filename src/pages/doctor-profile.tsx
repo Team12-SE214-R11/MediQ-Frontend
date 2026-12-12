@@ -13,6 +13,7 @@ export function DoctorProfilePage() {
   const { viewer, profile: query, user: userQuery, visibility, loading } = useDoctorProfile(userId)
   const [consent, setConsent] = useState(false)
   const [consentAccepted, setConsentAccepted] = useState(false)
+  const [consentVersion, setConsentVersion] = useState<string | null>(null)
   const [showCredentials, setShowCredentials] = useState(false)
   const profile = query.data
   const mine = profile?.user.id === viewer?.id
@@ -42,6 +43,8 @@ export function DoctorProfilePage() {
     } catch (failure) {
       if (failure instanceof HttpApiError && failure.code === 'CONSENT_REQUIRED') {
         visibility.reset()
+        const version = failure.details?.consentVersion
+        setConsentVersion(typeof version === 'string' ? version : null)
         setConsent(true)
       }
     }
@@ -96,6 +99,7 @@ export function DoctorProfilePage() {
       <Modal open={showCredentials && verified} onClose={() => setShowCredentials(false)} title="Thông tin hành nghề đã xác minh" size="sm">{details}</Modal>
       <Modal open={consent} onClose={() => { if (!visibility.isPending) { setConsent(false); setConsentAccepted(false) } }} title="Đồng ý công khai thông tin hành nghề"
         footer={<><Button variant="outline" disabled={visibility.isPending} onClick={() => { setConsent(false); setConsentAccepted(false) }}>Hủy</Button><Button disabled={!consentAccepted} loading={visibility.isPending} onClick={() => { void changeVisibility(false, true) }}>Đồng ý và công khai</Button></>}>
+        {consentVersion && <p className="mb-2 text-caption text-neutral-500">Phiên bản điều khoản: {consentVersion}</p>}
         <p className="text-body-md text-neutral-700">Khi công khai, thành viên MediQ có thể xem chức danh, chuyên khoa, nơi công tác, kinh nghiệm và số giấy phép đã che của bạn. Bạn có thể ẩn lại bất cứ lúc nào mà không thay đổi trạng thái xác minh.</p>
         <label className="mt-4 flex items-start gap-3 text-body-md"><input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.target.checked)} className="mt-1 size-5 accent-primary-700" /><span>Tôi đã đọc và đồng ý công khai các thông tin hành nghề nêu trên.</span></label>
       </Modal>
