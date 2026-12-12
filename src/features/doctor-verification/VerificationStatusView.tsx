@@ -80,10 +80,11 @@ export function VerificationStatusView() {
 
   const decided = v.status !== 'PENDING'
   const reasonText = v.status === 'REVOKED' ? v.revocationReason : v.rejectionReason
+  // downloadUrl luôn null ở Sprint 2 (chưa có luồng tải lại), nên chỉ purgedAt cho biết tệp đã bị xoá.
   const activeFileUrls = v.certificateFiles
     .map((file) => file.downloadUrl)
     .filter((url): url is string => typeof url === 'string' && url.length > 0)
-  const allFilesPurged = v.certificateFiles.length > 0 && activeFileUrls.length === 0
+  const allFilesPurged = v.certificateFiles.length > 0 && v.certificateFiles.every((file) => file.purgedAt)
 
   const rows: Array<[string, string]> = [
     ['Số CCHN', v.licenseNumberMasked ?? 'Đã ẩn sau hết hạn lưu giữ'],
@@ -166,6 +167,15 @@ export function VerificationStatusView() {
           </div>
         ) : allFilesPurged ? (
           <p className="mt-4 text-body-md text-neutral-700">Minh chứng đã hết hạn lưu giữ (30 ngày).</p>
+        ) : v.certificateFiles.length > 0 ? (
+          <ul className="mt-4 space-y-1 text-body-md text-neutral-700">
+            {v.certificateFiles.map((file) => (
+              <li key={file.id}>
+                {file.purgedAt ? 'Tệp đã hết hạn lưu giữ' : file.originalFilename ?? 'Tệp minh chứng'}
+                {!file.purgedAt && <span className="text-neutral-500"> · {(file.sizeBytes / 1024).toFixed(0)} KB · tải lên {formatDateTime(file.uploadedAt)}</span>}
+              </li>
+            ))}
+          </ul>
         ) : null}
 
         <div className="mt-6 flex flex-col gap-3 md:flex-row">
