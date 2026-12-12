@@ -63,6 +63,15 @@ Chạy lại sau thay đổi cuối cùng; chỉ ghi kết quả đạt khi lệ
 
 Kết quả máy đọc được nằm trong [bằng chứng Chromium](verification/sprint-2/live-browser-results-chromium.json), [Firefox](verification/sprint-2/live-browser-results-firefox.json) và [đồng bộ bookmark](verification/sprint-2/live-bookmark-sharing-results.json). Ảnh kiểm tra bằng dữ liệu tổng hợp: [bác sĩ desktop](screenshots/sprint-2/live-doctor-desktop.png), [bác sĩ mobile](screenshots/sprint-2/live-doctor-mobile.png), [Đã lưu desktop](screenshots/sprint-2/live-saved-desktop.png), [Đã lưu mobile](screenshots/sprint-2/live-saved-mobile.png). Ảnh trước/sau bằng fixture từ PR #27 vẫn được giữ riêng.
 
+## Cập nhật sau review ngày 12/12/2026
+
+Đã xử lý [review của Khoa trên PR #34](https://github.com/Team12-SE214-R11/MediQ-Frontend/pull/34#pullrequestreview-6312807444) tại commit `4643cbc`:
+
+- Ghép `main` `c9c110c` chứa PR #35, giữ cả `skipToken` và `useSyncExternalStore`; query trạng thái bookmark chỉ đọc cache dùng `queryFn: skipToken`.
+- Bổ sung export `skipToken` vào bản thay thế TanStack Query trong test tích hợp; hai bản thay thế React hỗ trợ `useCallback`.
+- Memoize callback đăng ký cache theo QueryClient, tài khoản và target để React không đăng ký lại khi các giá trị này giữ nguyên.
+- Frozen install, **144/144 tests**, lint, TypeScript/build và diff check đạt. Chạy lại 4 lượt đồng bộ bookmark trên Chromium/Firefox ở 1440px/390px với backend `12dbe87`; không có lỗi runtime/tràn ngang quan sát được. [Kết quả sau review](verification/sprint-2/bookmark-review-validation.json).
+
 ## Hướng dẫn kiểm tra lại thủ công
 
 1. Khởi động backend và các dịch vụ cục bộ theo hướng dẫn Backend; tại frontend chạy `pnpm dev --host 127.0.0.1`. Dùng tài khoản kiểm thử được nhóm cung cấp riêng, gồm thành viên thường, bác sĩ và Admin.
