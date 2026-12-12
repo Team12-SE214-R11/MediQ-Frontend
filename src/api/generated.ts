@@ -648,28 +648,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Liệt kê bài viết tại hồ sơ bác sĩ
-         * @description Trả bài viết chưa bị xoá của tài khoản bác sĩ `userId`, lọc trên server trước khi phân trang;
-         *     `userId` là UUID Account, không phải username hoặc ID Doctor Profile. Contract đồng bộ với Backend #54/#55.
-         *
-         *     **Quyền truy cập:** người gọi `NORMAL_USER`, `VERIFIED_DOCTOR` hoặc `ADMIN` có tài khoản `ACTIVE`, bắt buộc Bearer token.
-         *     Áp dụng cùng điều kiện xem như `GET /doctors/{userId}`: `404 NOT_FOUND` nếu tài khoản không tồn tại, đã xoá,
-         *     là ADMIN, không có Doctor Profile, chưa từng được duyệt, hoặc hồ sơ bị ẩn với người xem không phải owner/Admin.
-         *     Owner/Admin vẫn đọc được hồ sơ ẩn và danh sách bài tương ứng. Ngoại lệ ADMIN chỉ áp dụng route này;
-         *     `GET /articles`, ArticleDetail và các tương tác Content/Social giữ RBAC hiện tại theo BR-03.
-         *
-         *     - Bài đã xoá không xuất hiện. Bài cũ của bác sĩ bị thu hồi xác minh hoặc tạm khoá vẫn được trả;
-         *       `author.verifiedDoctor` do backend tính khi đọc, không suy diễn badge từ việc có bài trong danh sách.
-         *     - `tagId` tùy chọn, kết hợp AND với tác giả trước giới hạn trang. Không có bài phù hợp trả `200` với `items: []`.
-         *       Không dùng kết quả rỗng để thay cho `404` khi hồ sơ không được phép xem.
-         *     - Thứ tự ổn định `createdAt DESC, id DESC`; `size` mặc định 20, trong khoảng 1..20.
-         *       `nextCursor` là opaque, `null` ở trang cuối; `hasMore` phản ánh tập sau lọc; `totalItems` hiện trả `null`.
-         *       Client giữ nguyên `userId`/`tagId` giữa các trang và bỏ cursor khi đổi bác sĩ/thẻ.
-         *       Cursor hiện chỉ mã hoá vị trí `(createdAt, id)`, không kiểm tra ràng buộc với bộ lọc.
-         *     - UUID hoặc cursor sai định dạng: `422 VALIDATION_FAILED`, `errors[].code = INVALID_FORMAT`;
-         *       `size` ngoài khoảng: `errors[].code = OUT_OF_RANGE`. Lỗi trường ở `errors[].field`.
-         *     - Token của người xem bị tạm khoá/thu hồi trả `401 TOKEN_REVOKED` theo cơ chế phiên chung,
-         *       không có `details.suspendedUntil` ở API đọc này. Response dùng `Cache-Control: no-store` vì phụ thuộc người xem.
+         * Liệt kê bài viết chuyên môn của một bác sĩ
+         * @description Trả bài viết ACTIVE của bác sĩ theo createdAt giảm dần, phân trang cursor-based như GET /articles (tối đa 20 phần tử/trang), lọc thêm theo tagId nếu cần. Dùng cho mục "Bài viết chuyên môn" của Doctor Profile; số lượng khớp activeArticleCount của API-DV-11. Quyền NORMAL_USER/VERIFIED_DOCTOR/ADMIN ACTIVE. Cùng quy tắc hiển thị với API-DV-11: hồ sơ chưa từng được approve, Account không tồn tại/DELETED, hoặc hidden với người xem không phải owner/Admin trả 404 nên không làm lộ bài viết của hồ sơ ẩn. Bài đã xoá không xuất hiện.
          */
         get: operations["listDoctorArticles"];
         put?: never;
@@ -2312,61 +2292,6 @@ export interface components {
             /** @description Chỉ owner nhận trường này; không truyền cho người xem khác. */
             pendingUpdate?: boolean;
         };
-        schema: {
-            /** @description Danh sách tóm tắt các bài viết ACTIVE theo thứ tự createdAt giảm dần */
-            items: {
-                /**
-                 * Format: uuid
-                 * @example f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b
-                 */
-                id: string;
-                /** @example Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026 */
-                title: string;
-                /**
-                 * @description Đoạn trích ngắn của nội dung không chứa định dạng Markdown
-                 * @example Tăng huyết áp là yếu tố nguy cơ hàng đầu gây đột quỵ và bệnh mạch vành...
-                 */
-                excerpt: string;
-                author: components["schemas"]["AuthorSummary"];
-                tags: components["schemas"]["TagSummary"][];
-                /**
-                 * Format: uri
-                 * @example https://media.mediq.health/images/thumbnail/e4f5a6b7.webp
-                 */
-                thumbnailUrl: string | null;
-                /** @example 42 */
-                upvoteCount: number;
-                /** @example 2 */
-                downvoteCount: number;
-                /**
-                 * @description Điểm đánh giá tổng hợp = upvoteCount - downvoteCount
-                 * @example 40
-                 */
-                score: number;
-                /**
-                 * @description Trạng thái bình chọn hiện tại của người dùng gọi API
-                 * @example UPVOTE
-                 * @enum {string}
-                 */
-                myVote: "UPVOTE" | "DOWNVOTE" | "NONE";
-                /** @example 11 */
-                commentCount: number;
-                /** @example false */
-                edited: boolean;
-                /** @example true */
-                bookmarked: boolean;
-                /**
-                 * Format: date-time
-                 * @example 2026-11-20T14:00:00Z
-                 */
-                createdAt: string;
-                /**
-                 * Format: date-time
-                 * @example null
-                 */
-                updatedAt: string | null;
-            }[];
-        } & WithRequired<components["schemas"]["CursorPaginationResponse"], "items">;
         VisibilityRequest: {
             hidden: boolean;
             /** @description Khi hidden=false và phiên bản đồng ý cũ hơn hiện hành, phải là true. hidden=true không cần đồng ý lại. */
@@ -2639,6 +2564,69 @@ export interface components {
         };
     };
     responses: {
+        /** @description Lấy danh sách bài viết y khoa thành công */
+        200: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @description Danh sách tóm tắt các bài viết ACTIVE theo thứ tự createdAt giảm dần */
+                    items: {
+                        /**
+                         * Format: uuid
+                         * @example f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b
+                         */
+                        id: string;
+                        /** @example Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026 */
+                        title: string;
+                        /**
+                         * @description Đoạn trích ngắn của nội dung không chứa định dạng Markdown
+                         * @example Tăng huyết áp là yếu tố nguy cơ hàng đầu gây đột quỵ và bệnh mạch vành...
+                         */
+                        excerpt: string;
+                        author: components["schemas"]["AuthorSummary"];
+                        tags: components["schemas"]["TagSummary"][];
+                        /**
+                         * Format: uri
+                         * @example https://media.mediq.health/images/thumbnail/e4f5a6b7.webp
+                         */
+                        thumbnailUrl: string | null;
+                        /** @example 42 */
+                        upvoteCount: number;
+                        /** @example 2 */
+                        downvoteCount: number;
+                        /**
+                         * @description Điểm đánh giá tổng hợp = upvoteCount - downvoteCount
+                         * @example 40
+                         */
+                        score: number;
+                        /**
+                         * @description Trạng thái bình chọn hiện tại của người dùng gọi API
+                         * @example UPVOTE
+                         * @enum {string}
+                         */
+                        myVote: "UPVOTE" | "DOWNVOTE" | "NONE";
+                        /** @example 11 */
+                        commentCount: number;
+                        /** @example false */
+                        edited: boolean;
+                        /** @example true */
+                        bookmarked: boolean;
+                        /**
+                         * Format: date-time
+                         * @example 2026-11-20T14:00:00Z
+                         */
+                        createdAt: string;
+                        /**
+                         * Format: date-time
+                         * @example null
+                         */
+                        updatedAt: string | null;
+                    }[];
+                } & WithRequired<components["schemas"]["CursorPaginationResponse"], "items">;
+            };
+        };
         /** @description 400 Bad Request — Request sai cấu trúc JSON, thiếu tham số bắt buộc hoặc token một lần không hợp lệ */
         BadRequestError: {
             headers: {
@@ -5154,7 +5142,7 @@ export interface operations {
                 cursor?: components["parameters"]["cursorParam"];
                 /** @description Số lượng bản ghi trên một trang (tối thiểu 1, tối đa 20 theo chuẩn NFR-01.3 & SRS 3.1.4.3, mặc định 20) */
                 size?: components["parameters"]["sizeParam"];
-                /** @description UUID thẻ chuyên khoa; chỉ trả bài của bác sĩ đồng thời gắn thẻ này. */
+                /** @description Lọc bài viết theo UUID của thẻ chuyên khoa (Tag) gắn kèm */
                 tagId?: string;
             };
             header?: never;
@@ -5166,21 +5154,20 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách bài theo tác giả và thẻ, cùng DTO ArticleSummary/phân trang của GET /articles. */
-            200: {
+            200: components["responses"]["200"];
+            401: components["responses"]["UnauthorizedError"];
+            403: components["responses"]["ForbiddenError"];
+            /** @description Hồ sơ bác sĩ không tồn tại hoặc không xem được. */
+            404: {
                 headers: {
-                    /** @description Không lưu response phụ thuộc người xem trong HTTP cache. */
-                    "Cache-Control"?: "no-store";
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["schema"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            401: components["responses"]["UnauthorizedError"];
-            403: components["responses"]["ForbiddenError"];
-            404: components["responses"]["NotFoundError"];
             422: components["responses"]["ValidationError"];
+            429: components["responses"]["TooManyRequestsError"];
             500: components["responses"]["InternalServerError"];
         };
     };
