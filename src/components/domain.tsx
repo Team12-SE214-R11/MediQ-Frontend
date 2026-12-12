@@ -43,6 +43,7 @@ import { useDeleteQuestion } from '../hooks/useQuestions'
 import { useDebouncedValue } from '../hooks/useSearch'
 import { computeNextVote, useRevisions, useToggleBookmark, useVoteArticle, useVoteComment } from '../hooks/useSocialInteractions'
 import { useTags } from '../hooks/useTags'
+import { apiClient } from '../lib/api-client'
 import { mapImageUploadError, useUploadImage } from '../hooks/useUploadImage'
 import { LIMITS, cn, excerpt, formatDateTime, maskLicense, readingMinutes, timeAgo, uid } from '../lib/utils'
 import {
@@ -794,6 +795,28 @@ interface UploadQueueItem {
   errorMessage?: string
 }
 
+/** Ảnh công khai (/media/content/...) dùng thẳng; URL xem trước ký của ảnh chờ gắn cần Bearer nên tải thành blob (contract 01, mục 1.3). */
+function AuthImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const needsAuth = !src.includes('/media/content/')
+  const [loaded, setLoaded] = useState<{ src: string; url: string } | null>(null)
+  useEffect(() => {
+    if (!needsAuth) return
+    let objectUrl: string | null = null
+    let cancelled = false
+    apiClient.fetchPreviewBlob(src).then((blob) => {
+      if (cancelled) return
+      objectUrl = URL.createObjectURL(blob)
+      setLoaded({ src, url: objectUrl })
+    }).catch(() => undefined)
+    return () => {
+      cancelled = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [src, needsAuth])
+  const shown = needsAuth ? (loaded?.src === src ? loaded.url : undefined) : src
+  return shown ? <img src={shown} alt={alt} className={className} /> : <div role="img" aria-label={alt} className={cn(className, 'bg-neutral-100')} />
+}
+
 export function ImageUploader({
   images,
   onChange,
@@ -980,7 +1003,7 @@ export function ImageUploader({
             const markedRemoved = removedSet.has(img.imageId)
             return (
               <li key={img.imageId} className="relative">
-                <img
+                <AuthImage
                   src={img.thumbnailUrl}
                   alt={`${label} số ${i + 1}`}
                   className={cn(

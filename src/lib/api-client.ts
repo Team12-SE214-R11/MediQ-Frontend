@@ -345,6 +345,8 @@ export const apiClient = {
       data: buildVerificationFormData(input),
       onUploadProgress: makeProgressHandler(onProgress),
     }),
+  /** URL xem trước của ảnh chờ gắn cần Authorization: Bearer nên phải tải bằng axios, không dùng <img src>. */
+  fetchPreviewBlob: (url: string) => request<Blob>({ method: 'GET', url, baseURL: '', responseType: 'blob' }),
   getVerificationStatus: () =>
     request<OwnVerificationStatus>({ method: 'GET', url: '/verification-requests/status' }),
   getVerificationHistory: (params?: operations['getVerificationHistory']['parameters']['query']) =>
