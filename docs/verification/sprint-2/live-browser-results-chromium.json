@@ -1,0 +1,40 @@
+[
+  {
+    "browser": "chromium",
+    "width": 1440,
+    "scenario": "real login, protected redirect, bookmark pagination/tombstone",
+    "firstCount": 20,
+    "totalLoaded": 25
+  },
+  {
+    "browser": "chromium",
+    "width": 1440,
+    "scenario": "real doctor fields/avatar/badge, article pagination 20+4/author ownership/deleted exclusion, hidden 404, revoked empty/badge, member admin guard",
+    "doctorFirstCount": 20,
+    "doctorArticlesLoaded": 24,
+    "errors": []
+  },
+  {
+    "browser": "chromium",
+    "width": 390,
+    "scenario": "real login, protected redirect, bookmark pagination/tombstone",
+    "firstCount": 20,
+    "totalLoaded": 25
+  },
+  {
+    "browser": "chromium",
+    "width": 390,
+    "scenario": "real doctor fields/avatar/badge, article pagination 20+4/author ownership/deleted exclusion, hidden 404, revoked empty/badge, member admin guard",
+    "doctorFirstCount": 20,
+    "doctorArticlesLoaded": 24,
+    "errors": []
+  },
+  {
+    "browser": "chromium",
+    "scenario": "real owner hide, admin hidden read without member API, consent-required re-publication"
+  },
+  {
+    "browser": "chromium",
+    "scenario": "real suspended login deadline GMT+7 and protected content denial"
+  }
+]

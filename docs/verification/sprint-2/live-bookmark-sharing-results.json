@@ -1,0 +1,34 @@
+[
+  {
+    "browser": "chromium",
+    "width": 1440,
+    "scenario": "Saved removal -> cached feed/detail unsaved -> detail save -> feed/Saved saved; feed pending lock and restore",
+    "articleId": "30000000-0000-4000-8000-000000000024",
+    "persisted": true,
+    "errors": []
+  },
+  {
+    "browser": "chromium",
+    "width": 390,
+    "scenario": "Saved removal -> cached feed/detail unsaved -> detail save -> feed/Saved saved; feed pending lock and restore",
+    "articleId": "30000000-0000-4000-8000-000000000024",
+    "persisted": true,
+    "errors": []
+  },
+  {
+    "browser": "firefox",
+    "width": 1440,
+    "scenario": "Saved removal -> cached feed/detail unsaved -> detail save -> feed/Saved saved; feed pending lock and restore",
+    "articleId": "30000000-0000-4000-8000-000000000024",
+    "persisted": true,
+    "errors": []
+  },
+  {
+    "browser": "firefox",
+    "width": 390,
+    "scenario": "Saved removal -> cached feed/detail unsaved -> detail save -> feed/Saved saved; feed pending lock and restore",
+    "articleId": "30000000-0000-4000-8000-000000000024",
+    "persisted": true,
+    "errors": []
+  }
+]
