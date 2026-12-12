@@ -33,14 +33,40 @@ export function cn(...parts: Array<string | false | null | undefined>): string {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-export function formatDate(iso: string): string {
+const GMT7_DATE_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
+
+const GMT7_DATETIME_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+function formatGmt7Parts(iso: string, includeTime: boolean): string {
   const d = new Date(iso)
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
+  if (Number.isNaN(d.getTime())) return iso
+  const parts = (includeTime ? GMT7_DATETIME_FORMATTER : GMT7_DATE_FORMATTER).formatToParts(d)
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+  const datePart = `${pad(Number(get('day')))}/${pad(Number(get('month')))}/${get('year')}`
+  if (!includeTime) return datePart
+  const hour = get('hour') === '24' ? '00' : pad(Number(get('hour')))
+  return `${datePart} ${hour}:${pad(Number(get('minute')))}`
+}
+
+export function formatDate(iso: string): string {
+  return formatGmt7Parts(iso, false)
 }
 
 export function formatDateTime(iso: string): string {
-  const d = new Date(iso)
-  return `${formatDate(iso)} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return formatGmt7Parts(iso, true)
 }
 
 export function timeAgo(iso: string): string {
@@ -104,16 +130,39 @@ export function placeholderImage(label: string, hue = 210): string {
 }
 
 const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
+const MAX_IMAGE_BYTES = LIMITS.fileSizeMB * 1024 * 1024
+
+export type ImageValidationError = {
+  code: 'UNSUPPORTED_FILE_TYPE' | 'FILE_TOO_LARGE'
+  message: string
+}
+
+/** Client-side check matching CI-05 / NFR-04.11 before sending multipart upload. */
+export function validateImageUploadFile(file: { name: string; type: string; size: number }): ImageValidationError | null {
+  if (!ACCEPTED.includes(file.type)) {
+    return {
+      code: 'UNSUPPORTED_FILE_TYPE',
+      message: `"${file.name}": định dạng không được hỗ trợ. Chỉ nhận JPEG, PNG, WEBP hoặc GIF tĩnh.`,
+    }
+  }
+  if (file.size <= 0 || file.size > MAX_IMAGE_BYTES) {
+    return {
+      code: 'FILE_TOO_LARGE',
+      message:
+        file.size <= 0
+          ? `"${file.name}": tệp rỗng, vui lòng chọn ảnh hợp lệ.`
+          : `"${file.name}": dung lượng vượt quá ${LIMITS.fileSizeMB}MB.`,
+    }
+  }
+  return null
+}
 
 /** Kiểm tra định dạng / dung lượng (CI-05) rồi thu nhỏ ảnh để lưu được trong localStorage. */
 export function readImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (!ACCEPTED.includes(file.type)) {
-      reject(new Error(`"${file.name}": định dạng không được hỗ trợ. Chỉ nhận JPEG, PNG, WEBP hoặc GIF tĩnh.`))
-      return
-    }
-    if (file.size > LIMITS.fileSizeMB * 1024 * 1024) {
-      reject(new Error(`"${file.name}": dung lượng vượt quá ${LIMITS.fileSizeMB}MB.`))
+    const invalid = validateImageUploadFile(file)
+    if (invalid) {
+      reject(new Error(invalid.message))
       return
     }
     const reader = new FileReader()

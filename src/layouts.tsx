@@ -200,7 +200,7 @@ function UserMenuItems({ onPick }: { onPick: () => void }) {
       <li><Link to="/profile" className={item}><User className="size-5" />Hồ sơ cá nhân</Link></li>
       <li><Link to="/profile/saved" className={item}><Bookmark className="size-5" />Đã lưu</Link></li>
       {me.role === 'VERIFIED_DOCTOR'
-        ? <li><Link to={`/doctor/${me.username}`} className={item}><ShieldCheck className="size-5" />Hồ sơ bác sĩ</Link></li>
+        ? <li><Link to={`/doctor/${me.id}`} className={item}><ShieldCheck className="size-5" />Hồ sơ bác sĩ</Link></li>
         : <li><Link to="/doctor-verification/status" className={item}><ShieldCheck className="size-5" />Xác minh bác sĩ</Link></li>}
       <li><Link to="/settings/security" className={item}><Settings className="size-5" />Cài đặt & Bảo mật</Link></li>
       <li className="border-t border-neutral-200"><button type="button" className={item} onClick={logout}><LogOut className="size-5" />Đăng xuất</button></li>

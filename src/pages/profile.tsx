@@ -51,7 +51,7 @@ export function UserProfilePage() {
         <h2 className="mt-6 text-h4 font-semibold">Giới thiệu</h2>
         <p className="mt-2 text-body-lg break-words whitespace-pre-line text-neutral-700">{account.bio || 'Chưa có giới thiệu.'}</p>
         {profile && (doctor || mine) && (profile.visible || mine) && (
-          <Link to={`/doctor/${account.username}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline">Xem hồ sơ chuyên môn của bác sĩ →</Link>
+          <Link to={`/doctor/${account.id}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline">Xem hồ sơ chuyên môn của bác sĩ →</Link>
         )}
         {mine && !doctor && (
           <div className="mt-6">
@@ -186,7 +186,8 @@ export function DoctorProfilePage() {
   const db = useDb()
   const me = useCurrentUser()!
   const navigate = useNavigate()
-  const account = db.accounts.find((a) => a.username === username && a.status !== 'DELETED')
+  // Route nhận id tài khoản (contract `GET /doctors/{userId}`); giữ username cho dữ liệu mock cũ.
+  const account = db.accounts.find((a) => (a.id === username || a.username === username) && a.status !== 'DELETED')
   const profile = account && doctorProfileOf(db, account.id)
   const [currentYear] = useState(() => new Date().getFullYear())
   if (!account || !profile) return <NotFoundPage />
