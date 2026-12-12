@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ShieldCheck } from 'lucide-react'
 import { HttpApiError } from '../api/client'
-import { Disclaimer } from '../components/domain'
+import { ArticleCard, Disclaimer } from '../components/domain'
 import { Avatar, Badge, Breadcrumb, Button, Card, ErrorBanner, InfoBox, Modal, SkeletonList, toast } from '../components/ui'
-import { useDoctorProfile } from '../hooks/use-doctor-profile'
+import { useDoctorArticles, useDoctorProfile } from '../hooks/use-doctor-profile'
 import { NotFoundPage } from '../layouts'
 
 // ---------- WF-USR-04 ----------
@@ -16,6 +16,8 @@ export function DoctorProfilePage() {
   const [consentVersion, setConsentVersion] = useState<string | null>(null)
   const [showCredentials, setShowCredentials] = useState(false)
   const profile = query.data
+  const articles = useDoctorArticles(userId, !!profile && !(profile.hidden && profile.user.id !== viewer?.id && viewer?.role !== 'ADMIN'))
+  const articleItems = articles.data?.pages.flatMap((page) => page.items) ?? []
   const mine = profile?.user.id === viewer?.id
   const hidden = profile?.hidden && !mine && viewer?.role !== 'ADMIN'
   const error = query.error ?? userQuery.error
@@ -92,8 +94,14 @@ export function DoctorProfilePage() {
       </section>
       <section className="mt-6" aria-labelledby="doctor-articles-title">
         <h2 id="doctor-articles-title" className="mb-3 text-h3">Bài viết chuyên môn ({profile.activeArticleCount})</h2>
-        {profile.activeArticleCount === 0 ? <Card><p className="text-body-md text-neutral-700">Chưa có bài viết nào.</p></Card> : <InfoBox>Danh sách bài viết hiện chưa khả dụng. Vui lòng quay lại sau.</InfoBox>}
-      </section>
+        {articles.error ? <ErrorBanner message={articles.error.message} onRetry={() => { void articles.refetch() }} />
+          : articles.isPending ? <SkeletonList count={2} />
+          : articleItems.length === 0 ? <Card><p className="text-body-md text-neutral-700">Chưa có bài viết nào.</p></Card>
+          : <div className="space-y-4">
+            {articleItems.map((item) => <ArticleCard key={item.id} item={item} />)}
+            {articles.hasNextPage && <Button variant="outline" loading={articles.isFetchingNextPage} onClick={() => { void articles.fetchNextPage() }}>Tải thêm bài viết</Button>}
+          </div>}
+        </section>
       <div className="mt-6"><Disclaimer /></div>
 
       <Modal open={showCredentials && verified} onClose={() => setShowCredentials(false)} title="Thông tin hành nghề đã xác minh" size="sm">{details}</Modal>

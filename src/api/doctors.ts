@@ -1,4 +1,5 @@
 import { apiRequest } from './client'
+import type { ArticleFeedResponse } from './client'
 import type { components, operations } from './generated'
 
 export type DoctorProfile = components['schemas']['DoctorProfile']
@@ -12,6 +13,9 @@ export const doctorApi = {
   }),
   getProfile: (userId: string, signal?: AbortSignal) => apiRequest<DoctorProfile>({
     method: 'GET', url: `/doctors/${encodeURIComponent(userId)}`, signal,
+  }),
+  listArticles: (userId: string, cursor?: string, signal?: AbortSignal) => apiRequest<ArticleFeedResponse>({
+    method: 'GET', url: `/doctors/${encodeURIComponent(userId)}/articles`, params: { cursor }, signal,
   }),
   setVisibility: (input: VisibilityRequest) => apiRequest<VisibilityResult>({
     method: 'PUT', url: '/doctors/me/visibility', data: input,
