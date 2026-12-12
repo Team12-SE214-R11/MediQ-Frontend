@@ -141,7 +141,7 @@ export function DoctorBadge({
   const verified = author ? author.verifiedDoctor === true && author.displayName !== DELETED_NAME : isVerifiedDoctor(account)
   if (!verified) return null
   const displayName = author?.displayName ?? account!.displayName
-  const username = author?.username ?? account!.username
+  const userId = author?.id ?? account!.id
   const profile = !author && account ? doctorProfileOf(db, account.id) : undefined
   return (
     <>
@@ -176,8 +176,8 @@ export function DoctorBadge({
           )}
           <p className="mt-3">Chứng chỉ hành nghề đã được Ban Quản trị MediQ thẩm định.</p>
         </div>
-        {username && (
-          <Link to={`/doctor/${username}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline" onClick={() => setOpen(false)}>
+        {userId && (
+          <Link to={`/doctor/${userId}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline" onClick={() => setOpen(false)}>
             Xem hồ sơ bác sĩ
           </Link>
         )}
@@ -204,6 +204,7 @@ export function AuthorLine({
   const displayName = deleted ? DELETED_NAME : (author?.displayName ?? displayNameOf(account))
   const avatarSrc = deleted ? null : (author ? author.avatarUrl : account?.avatar)
   const username = deleted ? undefined : (author?.username ?? account?.username)
+  const userId = author?.id ?? account?.id
   const name = <span className="truncate text-body-md font-semibold text-neutral-900">{displayName}</span>
   return (
     <div className="flex min-w-0 items-center gap-3">
@@ -213,7 +214,7 @@ export function AuthorLine({
           {deleted || !username ? (
             name
           ) : (
-            <Link to={doctor ? `/doctor/${username}` : `/users/${username}`} className="min-w-0 truncate hover:underline">
+            <Link to={doctor ? `/doctor/${userId}` : `/users/${username}`} className="min-w-0 truncate hover:underline">
               {name}
             </Link>
           )}

@@ -143,7 +143,7 @@ export function VerificationStatusView() {
           <div className="mt-6">
             <InfoBox icon={<ShieldCheck />}>
               Tài khoản của bạn đã có huy hiệu Bác sĩ xác minh.{' '}
-              <Link to={`/doctor/${me.username}`} className="font-semibold text-primary-500 underline">
+              <Link to={`/doctor/${me.id}`} className="font-semibold text-primary-500 underline">
                 Xem hồ sơ bác sĩ
               </Link>
             </InfoBox>

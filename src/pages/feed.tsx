@@ -386,7 +386,8 @@ function SearchResultCard({ item, q }: { item: GlobalSearchItem; q: string }) {
 
   if (item.resultType === 'DOCTOR' || item.resultType === 'USER') {
     const isDoctor = item.resultType === 'DOCTOR'
-    const profilePath = isDoctor ? `/doctor/${item.username}` : `/users/${item.username}`
+    // Bác sĩ đang hiện hồ sơ cũng nằm trong USERS (verifiedDoctor = true): dẫn tới hồ sơ bác sĩ theo id.
+    const profilePath = isDoctor || item.verifiedDoctor ? `/doctor/${item.id}` : `/users/${item.username}`
     const authorShape = item.username
       ? {
           id: item.id,
