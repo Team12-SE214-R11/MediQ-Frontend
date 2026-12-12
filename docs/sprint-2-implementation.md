@@ -1,70 +1,76 @@
 # Sprint 2 — Route guards, hồ sơ bác sĩ và bookmark
 
-Liên quan: [Frontend #6](https://github.com/Team12-SE214-R11/MediQ-Frontend/issues/6). Nhánh `ph5/fe-guards-doctor-profile`.
+Cập nhật ngày **12/12/2026** cho [Frontend issue #6](https://github.com/Team12-SE214-R11/MediQ-Frontend/issues/6), nhánh `ph5/fe-guards-doctor-profile`, [PR #27](https://github.com/Team12-SE214-R11/MediQ-Frontend/pull/27). PR hiện mở để review, **không còn là PR nháp**. Dùng `Refs #6` vì danh sách bài viết theo bác sĩ và một phần tiêu chí tạm khóa giữa phiên vẫn chưa đủ điều kiện nghiệm thu.
 
-## Phần đã triển khai
+## Phần đã triển khai và tích hợp
 
-- Guards đọc Zustand auth store, chờ khôi phục phiên, giữ pathname/query/hash cho đăng nhập; chặn vai trò không phù hợp và tài khoản `SUSPENDED`.
-- `GuestOnly` đưa thành viên về `/`, admin về `/admin`. `RequireRole` dùng cho cổng admin và màn tạo bài viết của bác sĩ. Đích quay lại sau đăng nhập phải là đường dẫn nội bộ an toàn.
-- Chỉ `403 ACCOUNT_SUSPENDED` tạo trạng thái khóa khi chưa có profile. `TOKEN_REVOKED` không được suy diễn thành bị khóa. Refresh dùng chung, bảo toàn phiên khi lỗi mạng/5xx và không cho phản hồi phiên cũ ghi đè phiên mới.
-- `WF-USR-04`: `GET /users/{userId}` và `GET /doctors/{userId}`, các trường chuyên môn và kinh nghiệm từ DTO; badge chỉ hiện khi cờ API xác minh và trạng thái `APPROVED` phù hợp. ADMIN không gọi endpoint `/users/{userId}` dành riêng cho thành viên.
-- Dùng UUID tài khoản cho route `/doctor/:userId`; `/doctors/:userId` nhận cùng màn hình để tương thích `doctorProfileUrl`. Không dùng username hoặc `profileId` thay UUID tài khoản.
-- Hợp đồng dùng `hidden`, tương đương nghịch đảo `visible` trong checklist. Hồ sơ ẩn không được render cho thành viên khác, kể cả khi server vô tình trả DTO. Owner/Admin vẫn được xem theo quyền API.
-- Owner thay đổi visibility bằng `PUT /doctors/me/visibility`; không báo thành công khi API lỗi. `409 CONSENT_REQUIRED` mở bước đồng ý trước khi gửi lại `consentAccepted: true`.
-- `WF-USR-03`: `GET /bookmarks`, cursor opaque tối đa 20 mục/trang, `PUT /bookmarks` gửi trạng thái mong muốn. Bỏ lưu cập nhật ngay, lỗi thì chỉ khôi phục mục tương ứng; thao tác đồng thời không làm xuất hiện lại mục đã bỏ lưu thành công.
-- Bookmark bị xóa nội dung chỉ hiện nhãn `[Nội dung đã bị xoá]`, không hiện tiêu đề/tác giả/liên kết cũ. Cache tách theo tài khoản và xóa khi đăng xuất hoặc đổi tài khoản.
+- Route guards đọc Zustand, chờ khôi phục phiên và giữ `pathname`/query/hash để quay lại sau đăng nhập. Chặn đường dẫn chuyển hướng ra ngoài; thiếu quyền đến `/403`. `GuestOnly` giữ đích quay lại hợp lệ sau khi đăng nhập và tránh đua điều hướng với cập nhật auth store; phiên đã được khôi phục vẫn về trang chủ theo vai trò (`/` hoặc `/admin`).
+- Nhận `403 ACCOUNT_SUSPENDED` hoặc profile `SUSPENDED` thì chuyển `/suspended`. Giữ `details.suspendedUntil` trong bộ nhớ và hiển thị GMT+7; `null` là vô thời hạn, thiếu trường là chưa có thông tin. Refresh đồng thời dùng chung; lỗi mạng/5xx không tự xóa phiên hợp lệ; phản hồi của phiên cũ không được ghi đè phiên mới.
+- `WF-USR-04` gọi `GET /users/{userId}` và `GET /doctors/{userId}` bằng UUID tài khoản. Chức danh, chuyên khoa, nơi công tác, kinh nghiệm, số giấy phép đã che và số bài viết đến từ DTO. ADMIN chỉ đọc doctor DTO, không gọi nhầm endpoint hồ sơ thành viên. `/doctor/:userId` và `/doctors/:userId` dùng chung màn hình; không thay UUID bằng username hoặc `profileId`.
+- Badge chỉ hiện khi cờ `verifiedDoctor` của API và trạng thái xác minh `APPROVED` phù hợp. Hồ sơ `REVOKED` giữ thông tin được phép xem, bỏ badge và hiển thị nhãn thu hồi. Hồ sơ `hidden` chỉ cho owner/Admin; không render cho thành viên khác dù nhận được DTO ngoài ý muốn.
+- Owner đổi `hidden` bằng `PUT /doctors/me/visibility`. `409 CONSENT_REQUIRED` yêu cầu đồng ý lại, hiện phiên bản điều khoản từ `details.consentVersion` và chỉ gửi `consentAccepted: true` sau khi người dùng đồng ý. Lỗi API không được báo thành công.
+- `WF-USR-03` đọc `GET /bookmarks`, tải tiếp bằng cursor opaque, tối đa 20 mục/trang; `PUT /bookmarks` gửi trạng thái lưu mong muốn. Bỏ lưu biến mất ngay trên UI, lỗi thì chỉ hoàn tác mục đó; thao tác song song không làm xuất hiện lại mục đã bỏ lưu thành công. Cache và mutation gắn với tài khoản, không dùng dữ liệu phiên trước sau khi đổi tài khoản.
+- Bookmark của nội dung đã xóa chỉ hiện `[Nội dung đã bị xoá]`, không để lộ tiêu đề, tác giả hoặc liên kết nội dung cũ. Các nút lưu dùng chung và trang Đã lưu được tích hợp với dữ liệu API của [PR #28](https://github.com/Team12-SE214-R11/MediQ-Frontend/pull/28); author API dùng UUID tài khoản và badge do server trả.
+- Giữ mã lỗi xác thực cấp ngoài; giữ nguyên `errors[]` và `details` để upload đọc `FILE_TOO_LARGE`/`UNSUPPORTED_FILE_TYPE`, còn form hiển thị đúng lỗi trường `422`. Không thay mã xác thực bằng mã lỗi upload.
+- Proxy phát triển chỉ chuyển `/media/avatars/` tới bucket avatar MinIO và bỏ header `Authorization`; `/media/content/` vẫn qua backend để giữ quy tắc truy cập ảnh nội dung. Không gửi token ứng dụng tới MinIO.
 
-## Phụ thuộc còn mở — không đủ điều kiện đóng issue #6
+## Phụ thuộc đã sẵn sàng
 
-Đối chiếu upstream ngày 06/12/2026: backend đã có API người dùng, nhưng chưa có controller hồ sơ bác sĩ và bookmark. Hai nhóm endpoint này thuộc [Backend #9](https://github.com/Team12-SE214-R11/MediQ-Backend/issues/9) và [Backend #12](https://github.com/Team12-SE214-R11/MediQ-Backend/issues/12). Frontend gọi theo OpenAPI đã có; kiểm thử API giả lập không thay thế nghiệm thu backend thật.
+Frontend đã tích hợp `main` tại `1c31495` chứa PR #28 và bản sửa review `f02a260` của Khoa. Không còn coi #28 là PR chưa merge hoặc giữ cờ `apiBacked` cũ để chặn nút lưu của dữ liệu API.
 
-`GET /articles` hiện chỉ có `cursor`, `size`, `tagId`; chưa có lọc tác giả. Do đó màn bác sĩ chỉ dùng `activeArticleCount` từ DTO và báo danh sách tạm chưa khả dụng khi số bài lớn hơn 0. Không gọi endpoint với tham số tự đặt, không dùng mock thay thế và không tải một trang rồi lọc client để coi đó là toàn bộ bài viết.
+Backend tại `ce3ab9e` đã có các endpoint bác sĩ/bookmark liên quan và được chạy cục bộ cùng PostgreSQL, Redis, MinIO qua loopback. Các kiểm tra trình duyệt bên dưới gọi backend này và dữ liệu tổng hợp trong CSDL thật; không còn chỉ dựa vào phản hồi API giả lập. Đây là bằng chứng tích hợp cục bộ, chưa thay thế nghiệm thu QA trên môi trường triển khai chung.
 
-### Đề xuất bổ sung OpenAPI cho bài viết theo bác sĩ
+## Hai phần còn cần phối hợp
 
-Đây là **đề xuất cần nhóm Docs/Backend thống nhất**, chưa phải contract đã duyệt. Thay đổi dự kiến tại operation `GET /articles` trong `paths/articles.yaml` của MediQ-Docs:
+### Danh sách bài viết theo bác sĩ
 
-```yaml
-- name: authorId
-  in: query
-  required: false
-  description: Lọc bài viết ACTIVE theo UUID tài khoản tác giả; kết hợp AND với tagId nếu có.
-  schema:
-    type: string
-    format: uuid
+`GET /articles` của contract/backend hiện hành chưa hỗ trợ `authorId`. Đề xuất cụ thể tại [Docs PR #106](https://github.com/Team12-SE214-R11/MediQ-Docs/pull/106) sửa operation `listArticles` trong `Architecture-And-Database-Design/04-API-Specification/paths/content.yaml`, kèm các ca nghiệm thu AF-01..10. **Đề xuất chưa được duyệt và backend chưa triển khai filter**, nên frontend chưa gọi tham số này.
+
+Đề xuất dùng UUID tài khoản tác giả, kết hợp AND với `tagId`, lọc trên server trước phân trang; cursor gắn với bộ lọc. UUID sai định dạng trả `422`; UUID hợp lệ không có bài trả danh sách rỗng. Giữ RBAC hiện tại và giữ bài viết cũ còn `ACTIVE` khi tác giả bị thu hồi xác minh.
+
+Hiện màn bác sĩ dùng `activeArticleCount` từ DTO và thông báo danh sách chưa khả dụng nếu có bài. Không tải một trang Feed rồi lọc tại client để coi là toàn bộ bài viết, và không thay bằng mock. Sau khi Docs/Backend duyệt và bàn giao, cần sinh lại types, nối infinite query theo `authorId` và kiểm tra nhiều trang bài viết của đúng bác sĩ.
+
+### Nhận biết tạm khóa ngay giữa phiên
+
+Backend vẫn trả chung `401 TOKEN_REVOKED`, không có tín hiệu phân biệt lý do/thời hạn, cho các trường hợp thu hồi phiên, cutoff, xóa tài khoản hoặc tạm khóa. Frontend xóa phiên và yêu cầu đăng nhập lại theo contract; không suy mọi token bị thu hồi thành tài khoản bị khóa, cũng không thử refresh để đoán lý do.
+
+Khi đăng nhập nhận `403 ACCOUNT_SUSPENDED`, frontend đã hiển thị trang khóa và thời hạn GMT+7 với backend thật. Điều đó chưa chứng minh tiêu chí tự chuyển `/suspended` ngay lúc tài khoản đang đăng nhập bị khóa đã đạt. Cần Backend/Docs thống nhất tín hiệu phân biệt để hoàn tất tiêu chí này.
+
+## Phạm vi kiểm tra và bằng chứng
+
+Các dữ liệu kiểm tra là dữ liệu tổng hợp; không đưa credentials, token hoặc thông tin cá nhân vào tài liệu và ảnh chụp.
+
+| Nhóm | Đã kiểm tra | Giới hạn |
+| --- | --- | --- |
+| Regression tự động | Auth/refresh, redirect/guards, phản hồi phiên cũ, lỗi trường `422`, doctor DTO/visibility/consent, quyền riêng tư/badge và bookmark/rollback/phân trang/cache tài khoản. | Số lượng test và kết quả lần chạy cuối được ghi trong PR; không dùng số cũ khi đang bổ sung kiểm tra tích hợp component chung. |
+| Backend và CSDL thật | 25 bookmark qua hai trang 20+5; tombstone nội dung xóa; bỏ lưu phản hồi ngay; hồ sơ ẩn với owner/thành viên/Admin; hồ sơ thu hồi và badge; avatar; `403 ACCOUNT_SUSPENDED` và thời hạn GMT+7; đăng nhập quay lại route bảo vệ. | Kiểm tra cục bộ trên backend `ce3ab9e` và PostgreSQL/Redis/MinIO, không phải toàn bộ bộ test QA. |
+| Trình duyệt với backend thật | Chromium: 6 kịch bản ở bản tích hợp hiện tại; Firefox: 6 kịch bản ở lần kiểm tra trước khi ghép `main` cuối. Độ rộng kiểm tra thực tế 1440px và 390px. | Cần ghi nhận lần chạy Firefox sau bản ghép cuối trước khi kết luận cả hai trình duyệt đạt trên cùng commit. Không coi kiểm tra tablet bằng fixture là bằng chứng tablet với backend thật. |
+| Kiểm tra trước đây bằng fixture | Chromium/Firefox, desktop 1440px, tablet 820px, mobile 390px; các trạng thái loading/error/empty và phục hồi bookmark lỗi. | Phản hồi giả lập đúng dạng OpenAPI; chỉ bổ sung độ phủ UI, không thay thế bằng chứng endpoint/CSDL thật. |
+
+Các lệnh kiểm tra của repository:
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm test
+pnpm lint
+pnpm build
+git diff --check
 ```
 
-- Giữ nguyên response và phân trang cursor hiện có; filter phải thực hiện trước phân trang trên server.
-- Cursor phải gắn với bộ lọc `authorId`/`tagId`; không tái sử dụng cursor của bộ lọc khác.
-- UUID sai định dạng trả `422`; không có bài phù hợp trả danh sách rỗng. Giữ quy tắc xác thực và hạn chế ADMIN của operation hiện tại.
-- Bài viết ACTIVE đã xuất bản vẫn được đọc theo quy tắc hiện hành khi bác sĩ bị thu hồi xác minh; không lấy badge/visibility làm điều kiện tự xóa bài.
-- Sau khi spec được duyệt: cập nhật generated types, nối infinite query theo `authorId`, kiểm tra tác giả thực tế và phân trang với nhiều hơn một trang bài viết.
+Chạy lại sau thay đổi cuối cùng; chỉ ghi kết quả đạt khi lệnh và kiểm tra trình duyệt tương ứng hoàn tất. Không tuyên bố đã nghiệm thu toàn bộ 2FA/Passkey, upload, Content/Social hoặc Gate 2 chỉ từ các kịch bản Sprint 2 này.
 
-## Kiểm tra đã thực hiện
+## Hướng dẫn kiểm tra lại thủ công
 
-- `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm build`, `pnpm test`, `git diff --check`.
-- Regression cho auth/refresh, guards/redirect, API bác sĩ/visibility/consent, badge/quyền riêng tư và bookmark/rollback/phân trang/đổi phiên.
-- Chromium và Firefox với response giả lập đúng dạng OpenAPI: guest/admin/bác sĩ/tài khoản khóa, bookmark và hồ sơ bác sĩ; desktop 1440px, tablet 820px, mobile 390px, kiểm tra tràn ngang và lỗi runtime.
-- Các ảnh minh họa dùng dữ liệu tổng hợp để kiểm thử, không chứa thông tin người dùng hay dữ liệu y tế thật.
+1. Khởi động backend và các dịch vụ cục bộ theo hướng dẫn Backend; tại frontend chạy `pnpm dev --host 127.0.0.1`. Dùng tài khoản kiểm thử được nhóm cung cấp riêng, gồm thành viên thường, bác sĩ và Admin.
+2. Trong cửa sổ chưa đăng nhập, mở `/profile/saved?view=all#saved`. Sau đăng nhập phải quay lại đúng đường dẫn nội bộ, không bị `GuestOnly` đưa về Feed. Đăng nhập sẵn và mở trang login thì về trang chủ đúng vai trò; thành viên thường vào `/admin` nhận `/403`.
+3. Mở `/doctor/{UUID tài khoản bác sĩ}`; đối chiếu trường DTO, badge và avatar. Owner thử ẩn/hiện profile, xử lý bước đồng ý lại nếu backend yêu cầu; người khác không xem được hồ sơ ẩn, Admin được xem theo quyền. Kiểm tra bác sĩ đã bị thu hồi không còn badge và không lộ giấy phép đầy đủ.
+4. Chuẩn bị hơn 20 bookmark; mở `/profile/saved`, tải thêm và kiểm tra không trùng/thiếu mục giữa các trang. Bỏ lưu phải phản hồi ngay; nội dung đã xóa chỉ hiện tombstone. Khi có lỗi mutation, mục lỗi phục hồi đúng vị trí mà không phục hồi mục khác đã bỏ lưu thành công. Đối chiếu trạng thái lưu giữa danh sách và màn chi tiết, rồi đổi tài khoản để kiểm tra cache.
+5. Đăng nhập tài khoản kiểm thử đang bị đình chỉ để backend trả `ACCOUNT_SUSPENDED`; đối chiếu thời hạn GMT+7 với `details.suspendedUntil`, kể cả khi trình duyệt dùng múi giờ UTC. Thử lại luồng tạm khóa giữa phiên và ghi đúng giới hạn `TOKEN_REVOKED` nêu trên.
+6. Lặp lại trên Chromium và Firefox ở 1440px/390px; kiểm tra tràn ngang, lỗi runtime, ảnh và phản hồi thao tác. Chụp bằng chứng bằng dữ liệu tổng hợp; ghi commit frontend/backend và phạm vi kịch bản cùng kết quả, không ghi credentials.
 
-## Cần xác minh trước Gate 2
+## Điều kiện còn lại trước nghiệm thu issue #6
 
-- [ ] Backend #9/#12 cung cấp endpoint đúng contract và kiểm tra phân quyền phía server.
-- [ ] Duyệt bộ lọc tác giả, triển khai và nối danh sách bài viết thật.
-- [ ] Chạy lại các luồng với backend/CSDL thật, bao gồm visibility, thu hồi xác minh, bookmark nội dung đã xóa và tài khoản khóa.
-- [ ] Khoa/Dũng review, CI xanh và nghiệm thu Gate 2 trước 23:59 ngày 12/12/2026.
-
-## Đối chiếu tiến độ và review ngày 09/12/2026
-
-- Backend `main` tại `d9c810a` vẫn chưa có controller bác sĩ, bài viết hoặc bookmark. [Đạt — Backend #9](https://github.com/Team12-SE214-R11/MediQ-Backend/issues/9) chưa có PR bàn giao trên GitHub; không suy luận về phần làm cục bộ. [Bình — PR #45](https://github.com/Team12-SE214-R11/MediQ-Backend/pull/45) đang chờ review lại và chỉ triển khai ảnh; bookmark thuộc Backend #12 vẫn cần bàn giao.
-- [Dũng — Frontend #28](https://github.com/Team12-SE214-R11/MediQ-Frontend/pull/28) đã mở, CI xanh, chưa merge và còn góp ý của Khoa. Không nhập nhánh này vào PR #27 khi chưa được duyệt.
-- Docs `main` tại `7f425c8` đã bổ sung test case Sprint 2 nhưng `GET /articles` vẫn chỉ có `cursor`, `size`, `tagId`. Chưa có PR/spec duyệt bộ lọc tác giả. Danh sách bài viết thật và nghiệm thu tích hợp vẫn bị chặn bởi các phụ thuộc này.
-- Theo review [Frontend #27](https://github.com/Team12-SE214-R11/MediQ-Frontend/pull/27), thay liên kết tự đóng issue bằng `Refs #6` để tránh đóng issue trước nghiệm thu. Các component nhận dữ liệu prototype không gọi bookmark API và không dẫn ID bác sĩ mock sang endpoint hồ sơ thật. Sau khi #28 vào `main`, cờ `apiBacked` đã bỏ: nút Lưu của #28 dùng dữ liệu API (`bookmarked` trong DTO) và vẫn làm mới danh sách `['bookmarks']` của trang Đã lưu; author của API dùng UUID tài khoản và cờ `verifiedDoctor` của server.
-- Giữ mã lỗi cấp ngoài cho xác thực; giữ nguyên `errors[]` và `details` để luồng upload ở #28 đọc `FILE_TOO_LARGE`/`UNSUPPORTED_FILE_TYPE` từ từng lỗi trường, không thay mã xác thực bằng mã chi tiết. Khi giải quyết conflict cần giữ cơ chế chống phản hồi phiên cũ và cache bookmark theo tài khoản của #27.
-- `403 ACCOUNT_SUSPENDED` từ login/2FA/passkey giữ `details.suspendedUntil` trong bộ nhớ dù đã xóa credentials; trang tạm khóa hiển thị thời hạn GMT+7. `null` là vô thời hạn; thiếu trường không được diễn giải thành vô thời hạn. Đăng nhập phiên mới hoặc xóa phiên xóa luôn thông tin này.
-
-### Giới hạn contract cho tạm khóa giữa phiên
-
-`JwtBlacklistFilter` và `RefreshSessionService` trên backend `main` trả chung `401 TOKEN_REVOKED`, không kèm lý do hoặc thời hạn, cho nhiều trường hợp: tạm khóa, xóa tài khoản, thu hồi phiên hoặc hết hiệu lực theo cutoff. Frontend xử lý bằng xóa phiên và yêu cầu đăng nhập lại; chỉ chuyển `/suspended` khi nhận được bằng chứng `ACCOUNT_SUSPENDED` hoặc profile `SUSPENDED`. Không thử refresh token đã bị thu hồi để đoán lý do.
-
-Vì vậy yêu cầu tự động nhận biết tài khoản bị khóa **ngay giữa phiên** vẫn cần Backend/Docs thống nhất tín hiệu phân biệt. Hiển thị thời hạn khi đăng nhập lại đã có đủ dữ liệu; điều đó không chứng minh tiêu chí giữa phiên đã hoàn tất. Không đánh dấu DoD tương ứng đã đạt.
+- [ ] Docs PR #106 được duyệt, backend triển khai `authorId`, frontend nối và kiểm thử danh sách bài viết của bác sĩ từ CSDL thật.
+- [ ] Backend/Docs thống nhất tín hiệu tài khoản bị khóa giữa phiên và frontend hoàn tất kiểm tra điều hướng `/suspended` tương ứng.
+- [ ] Hoàn tất kiểm tra trên cùng bản frontend cuối sau tích hợp component chung, cập nhật CI và bằng chứng trình duyệt.
+- [ ] Khoa/Dũng review và QA nghiệm thu Gate 2; các test cục bộ ở trên không tự đóng issue hoặc thay quyết định nghiệm thu của nhóm.
