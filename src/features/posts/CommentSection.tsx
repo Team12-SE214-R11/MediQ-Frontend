@@ -22,7 +22,8 @@ import {
 } from '../../hooks/useSocialInteractions'
 import { dedupeById } from '../../hooks/useTags'
 import { LIMITS, cn } from '../../lib/utils'
-import { DELETED_NAME, useCurrentUser } from '../../mock/store'
+import { DELETED_NAME } from '../../mock/store'
+import { selectActiveUser, useAuthStore } from '../../store/auth'
 
 type AnyComment = CommentDto | ReplyDto
 
@@ -127,7 +128,7 @@ function CommentNode({
   parentAuthorName?: string
   level: number
 }) {
-  const me = useCurrentUser()
+  const me = useAuthStore(selectActiveUser)
   const doctor = comment.author.verifiedDoctor === true && comment.author.displayName !== DELETED_NAME
   const [expanded, setExpanded] = useState(level < 2 && comment.replyCount > 0)
   const [replying, setReplying] = useState(false)
@@ -202,7 +203,7 @@ function CommentNode({
         )}
         <div className="flex items-start justify-between gap-2">
           <AuthorLine author={comment.author} date={comment.createdAt} edited={comment.edited} size={40} />
-          {(mine || canInteract) && (
+          {canInteract && (
             <div className="relative">
               <IconButton label="Tuỳ chọn bình luận" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
                 <MoreHorizontal className="size-5" />
@@ -223,7 +224,7 @@ function CommentNode({
                       </button>
                     </li>
                   )}
-                  {!mine && me?.role !== 'ADMIN' && (
+                  {!mine && (
                     <li>
                       <button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md hover:bg-neutral-100" onClick={() => setReporting(true)}>
                         <Flag className="size-4" />Báo cáo
@@ -406,7 +407,7 @@ export function CommentSection({
   rootId: string
   totalCount: number
 }) {
-  const me = useCurrentUser()
+  const me = useAuthStore(selectActiveUser)
   const commentsQuery = useInfiniteRootComments(rootType, rootId)
   const roots = dedupeById(commentsQuery.data?.pages.flatMap((p) => p.items) ?? [])
 

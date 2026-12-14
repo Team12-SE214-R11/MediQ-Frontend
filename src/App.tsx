@@ -1,5 +1,7 @@
-import { Outlet, Route, Routes } from 'react-router'
-import { Toaster } from './components/ui'
+import { Outlet, Route, Routes, useLocation } from 'react-router'
+import type { ReactNode } from 'react'
+import { ErrorBoundary } from 'react-error-boundary'
+import { Button, Toaster } from './components/ui'
 import { AdminLayout, AppLayout, AuthLayout, ForbiddenPage, GuestOnly, NotFoundPage, RequireAuth, RequireRole, SuspendedPage } from './layouts'
 import { AccountsPage, AdminDashboardPage, AdminSecurityPage, AdminTagsPage, AuditLogPage, ReportsQueuePage, VerificationDetailPage, VerificationQueuePage } from './pages/admin'
 import { ForgotPasswordPage, LoginPage, RegisterPage, TwoFactorPage, VerifyPendingPage, VerifySuccessPage } from './pages/auth'
@@ -15,6 +17,17 @@ function Member() {
       <Outlet />
     </RequireAuth>
   )
+}
+
+function AdminRouteBoundary({ children }: { children: ReactNode }) {
+  const location = useLocation()
+  return <ErrorBoundary resetKeys={[location.pathname]} fallbackRender={({ resetErrorBoundary }) => (
+    <main className="mx-auto flex min-h-[60dvh] max-w-xl flex-col items-center justify-center px-4 text-center" role="alert">
+      <h1 className="text-h2 text-danger-700">Không thể hiển thị cổng quản trị</h1>
+      <p className="mt-3 text-body-md text-neutral-700">Đã xảy ra lỗi khi tải giao diện này. Thử tải lại màn hình.</p>
+      <Button className="mt-5" onClick={resetErrorBoundary}>Thử lại</Button>
+    </main>
+  )}>{children}</ErrorBoundary>
 }
 
 function Authed() {
@@ -73,7 +86,7 @@ export function App() {
           </Route>
         </Route>
 
-        <Route path="/admin" element={<RequireRole roles={['ADMIN']}><AdminLayout /></RequireRole>}>
+        <Route path="/admin" element={<AdminRouteBoundary><RequireRole roles={['ADMIN']}><AdminLayout /></RequireRole></AdminRouteBoundary>}>
           <Route index element={<AdminDashboardPage />} />
           <Route path="verifications" element={<VerificationQueuePage />} />
           <Route path="verifications/:id" element={<VerificationDetailPage />} />

@@ -7,6 +7,7 @@ import {
   type TextareaHTMLAttributes,
   useCallback,
   useEffect,
+  useEffectEvent,
   useId,
   useRef,
   useState,
@@ -180,42 +181,68 @@ export function Select({ label, className, children, ...rest }: React.SelectHTML
 }
 
 // ---------- Overlays ----------
+let activeOverlays = 0
+let previousBodyOverflow = ''
+const overlayNodes = new Set<HTMLElement>()
+
+function getTopOverlay() {
+  const nodes = [...overlayNodes].filter((node) => node.isConnected)
+  return nodes.reduce<HTMLElement | null>((top, node) => {
+    if (!top) return node
+    if (top.contains(node)) return node
+    if (node.contains(top)) return top
+    return top.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING ? node : top
+  }, null)
+}
+
 function useOverlay(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const previous = document.activeElement as HTMLElement | null
+  const close = useEffectEvent(onClose)
+  const handleKey = useEffectEvent((event: KeyboardEvent) => {
     const node = ref.current
-    const focusables = () =>
-      Array.from(node?.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])') ?? [])
-    focusables()[0]?.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onClose()
-      } else if (e.key === 'Tab') {
-        const list = focusables()
-        if (list.length === 0) return
-        const first = list[0]
-        const last = list[list.length - 1]
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault()
-          last.focus()
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault()
-          first.focus()
-        }
+    if (!node || getTopOverlay() !== node) return
+    if (event.key === 'Escape') {
+      event.stopPropagation()
+      close()
+    } else if (event.key === 'Tab') {
+      const focusables = Array.from(node.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'))
+      if (!focusables.length) return
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
       }
     }
+  })
+  useEffect(() => {
+    const node = ref.current
+    if (!open || !node) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    overlayNodes.add(node)
+    if (activeOverlays === 0) {
+      previousBodyOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+    }
+    activeOverlays += 1
+    const onKey = (event: KeyboardEvent) => handleKey(event)
     document.addEventListener('keydown', onKey)
-    const overflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const focusable = node.querySelector<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])')
+    focusable?.focus()
     return () => {
       document.removeEventListener('keydown', onKey)
-      document.body.style.overflow = overflow
-      previous?.focus()
+      overlayNodes.delete(node)
+      activeOverlays = Math.max(0, activeOverlays - 1)
+      if (activeOverlays === 0) {
+        document.body.style.overflow = previousBodyOverflow
+        if (previous?.isConnected) previous.focus()
+      } else if (previous?.isConnected && [...overlayNodes].some((other) => other.contains(previous))) {
+        previous.focus()
+      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
   return ref
 }

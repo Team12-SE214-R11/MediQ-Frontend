@@ -21,7 +21,7 @@ import { useQuestionDetail } from '../../hooks/useQuestions'
 import { useInfiniteTagContents } from '../../hooks/useTags'
 import { NotFoundPage } from '../../layouts'
 import { readingMinutes } from '../../lib/utils'
-import { useCurrentUser } from '../../mock/store'
+import { selectActiveUser, useAuthStore } from '../../store/auth'
 import type { PostKind } from '../../types'
 import { CommentSection } from './CommentSection'
 
@@ -33,7 +33,7 @@ const LIST_ROUTE = {
 // ---------- WF-SOC-02 / 05 ----------
 export function PostDetailView({ kind }: { kind: PostKind }) {
   const { id } = useParams()
-  const me = useCurrentUser()
+  const me = useAuthStore(selectActiveUser)
   const navigate = useNavigate()
   const L = LIST_ROUTE[kind]
 

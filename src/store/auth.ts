@@ -21,6 +21,10 @@ interface AuthState {
   markSuspended: (suspendedUntil?: string | null) => void
 }
 
+export function selectActiveUser(state: AuthState) {
+  return state.isAuthenticated && !state.suspensionDetected && state.currentUser?.status === 'ACTIVE' ? state.currentUser : null
+}
+
 export const useAuthStore = create<AuthState>((set) => ({
   accessToken: null,
   currentRole: null,

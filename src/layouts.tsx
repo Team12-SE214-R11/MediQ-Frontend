@@ -31,6 +31,7 @@ import { DoctorBadge } from './components/domain'
 import { Footer } from './components/footer'
 import { Avatar, Button, Drawer, IconButton, Modal } from './components/ui'
 import { NotificationItem } from './features/notifications/NotificationItem'
+import { useDashboard } from './hooks/use-admin'
 import { cn } from './lib/utils'
 import { safeLoginRedirect } from './lib/auth-redirect'
 import { api, unreadCount, useCurrentUser, useDb, useStore } from './mock/store'
@@ -373,51 +374,53 @@ const ADMIN_NAV = [
 ] as const
 
 export function AdminLayout() {
-  const me = useCurrentUser()!
-  const db = useDb()
+  const me = useAuthStore((state) => state.currentUser)!
   const logout = useLogout()
   const { pathname } = useLocation()
-  const queues = {
-    dv: db.verifications.filter((v) => v.status === 'PENDING').length,
-    rp: db.reports.filter((r) => r.status === 'PENDING' || r.status === 'REVIEWING').length,
-  }
-  const current = ADMIN_NAV.flat().filter((n) => pathname === n.to || pathname.startsWith(`${n.to}/`)).pop()
+  const [drawer, setDrawer] = useState(false)
+  const dashboard = useDashboard()
+  const queues = { dv: dashboard.data?.pendingVerifications ?? 0, rp: (dashboard.data?.reports.pending ?? 0) + (dashboard.data?.reports.reviewing ?? 0) }
+  const current = ADMIN_NAV.flat().filter((n) => pathname === n.to || pathname.startsWith(n.to + '/')).pop()
+  const navigation = <nav aria-label="Quản trị" className="flex-1 overflow-y-auto">
+    {ADMIN_NAV.map((group, i) => (
+      <ul key={i} className={cn('py-2', i > 0 && 'border-t border-primary-800')}>
+        {group.map((n) => {
+          const count = 'queue' in n ? queues[n.queue] : 0
+          return <li key={n.to}>
+            <NavLink to={n.to} end={'end' in n} onClick={() => setDrawer(false)} className={({ isActive }) => cn('flex min-h-11 items-center gap-3 border-l-4 px-4 py-2 text-body-md font-semibold', isActive ? 'border-primary-400 bg-primary-800 text-white' : 'border-transparent text-primary-300 hover:bg-primary-900')}>
+              <n.icon className="size-5 shrink-0" aria-hidden />
+              <span className="min-w-0 flex-1">{n.label}</span>
+              {count > 0 && <span className="rounded-full bg-warning-100 px-2 text-caption text-warning-700">{count}</span>}
+            </NavLink>
+          </li>
+        })}
+      </ul>
+    ))}
+  </nav>
+  const adminFooter = <div className="border-t border-primary-800 p-4">
+    <div className="flex items-center gap-3">
+      <Avatar name={me.displayName} size={32} />
+      <div className="min-w-0"><p className="truncate text-body-md font-semibold">{me.displayName}</p><p className="truncate text-caption text-primary-300">@{me.username}</p></div>
+    </div>
+    <button type="button" onClick={logout} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-md border border-primary-300 text-body-md font-semibold text-white hover:bg-primary-900"><LogOut className="size-4" />Thoát</button>
+  </div>
   return (
     <div className="flex min-h-dvh bg-neutral-50">
-      <aside className="sticky top-0 flex h-dvh w-60 shrink-0 flex-col bg-primary-950 text-white">
+      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col bg-primary-950 text-white lg:flex">
         <div className="flex h-16 items-center gap-2 px-4"><Logo dark /><span className="text-caption text-primary-300">Admin Portal</span></div>
-        <nav aria-label="Quản trị" className="flex-1 overflow-y-auto">
-          {ADMIN_NAV.map((group, i) => (
-            <ul key={i} className={cn('py-2', i > 0 && 'border-t border-primary-800')}>
-              {group.map((n) => {
-                const count = 'queue' in n ? queues[n.queue] : 0
-                return (
-                  <li key={n.to}>
-                    <NavLink to={n.to} end={'end' in n} className={({ isActive }) => cn('flex h-11 items-center gap-3 border-l-4 px-4 text-body-md font-semibold', isActive ? 'border-primary-400 bg-primary-800 text-white' : 'border-transparent text-primary-300 hover:bg-primary-900')}>
-                      <n.icon className="size-5" aria-hidden />
-                      <span className="flex-1">{n.label}</span>
-                      {count > 0 && <span className="rounded-full bg-warning-100 px-2 text-caption text-warning-700">{count}</span>}
-                    </NavLink>
-                  </li>
-                )
-              })}
-            </ul>
-          ))}
-        </nav>
-        <div className="border-t border-primary-800 p-4">
-          <div className="flex items-center gap-3">
-            <Avatar name={me.displayName} size={32} />
-            <div className="min-w-0"><p className="truncate text-body-md font-semibold">{me.displayName}</p><p className="truncate text-caption text-primary-300">@{me.username}</p></div>
-          </div>
-          <button type="button" onClick={logout} className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-md border border-primary-300 text-body-md font-semibold text-white hover:bg-primary-900"><LogOut className="size-4" />Thoát</button>
-        </div>
+        {navigation}
+        {adminFooter}
       </aside>
       <div className="min-w-0 flex-1">
-        <header className="sticky top-0 z-[100] flex h-16 items-center border-b border-neutral-200 bg-white px-8 text-body-md text-neutral-700">
-          Admin <span className="mx-2 text-neutral-500" aria-hidden>›</span> <span className="font-semibold text-neutral-900">{current?.label ?? 'Tổng quan KPI'}</span>
+        <header className="sticky top-0 z-[100] flex h-16 items-center gap-3 border-b border-neutral-200 bg-white px-4 text-body-md text-neutral-700 md:px-8">
+          <IconButton label="Mở menu quản trị" className="lg:hidden" onClick={() => setDrawer(true)}><Menu className="size-6" /></IconButton>
+          <span>Admin</span> <span className="text-neutral-500" aria-hidden>›</span> <span className="min-w-0 truncate font-semibold text-neutral-900">{current?.label ?? 'Tổng quan KPI'}</span>
         </header>
-        <main id="main" className="p-8"><Outlet /></main>
+        <main id="main" className="p-4 md:p-8"><Outlet /></main>
       </div>
+      <Drawer open={drawer} onClose={() => setDrawer(false)} title="Quản trị" side="left">
+        <div className="-m-4 flex min-h-full flex-col bg-primary-950 text-white">{navigation}{adminFooter}</div>
+      </Drawer>
     </div>
   )
 }
