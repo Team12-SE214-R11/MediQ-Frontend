@@ -135,7 +135,13 @@ export function PostDetailView({ kind }: { kind: PostKind }) {
               diff={kind === 'article'}
             />
             <OwnerActions postId={detail.id} kind={kind} authorId={detail.author.id} />
-            {me?.id !== detail.author.id && <ReportButton targetType={kind} targetId={detail.id} />}
+            {me?.id !== detail.author.id && (
+              <ReportButton
+                targetType={kind === 'question' ? 'QUESTION' : 'ARTICLE'}
+                targetId={detail.id}
+                targetLabel={detail.title}
+              />
+            )}
             <AdminRemoveButton targetType={kind} targetId={detail.id} onDone={() => navigate('/admin/reports')} />
           </div>
         </article>
@@ -164,7 +170,7 @@ export function PostDetailView({ kind }: { kind: PostKind }) {
 
       {/* Mobile: thanh tương tác dính đáy cho bài viết */}
       {articleDetail && !admin && (
-        <div className="fixed inset-x-0 bottom-0 z-[100] flex items-center justify-between border-t border-neutral-200 bg-white px-2 py-1 md:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-[100] flex items-center justify-between border-t border-neutral-200 bg-white px-2 pt-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] md:hidden">
           <VoteControl
             targetType="article"
             targetId={articleDetail.id}

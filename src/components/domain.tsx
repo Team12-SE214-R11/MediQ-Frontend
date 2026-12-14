@@ -13,6 +13,7 @@ import {
   ImagePlus,
   Info,
   MessageSquare,
+  MoreHorizontal,
   Pencil,
   RotateCcw,
   RotateCw,
@@ -38,6 +39,8 @@ import type {
   VoteState,
 } from '../api/client'
 import { type DiffLine, diffImagesById, diffLines } from '../features/posts/revision-diff'
+import { ReportModal } from '../features/reports/ReportModal'
+import { type LegacyOrApiReportTargetType, normalizeReportTargetType } from '../features/reports/report-utils'
 import { useDeleteArticle } from '../hooks/useArticles'
 import { useDeleteQuestion } from '../hooks/useQuestions'
 import { useDebouncedValue } from '../hooks/useSearch'
@@ -64,7 +67,7 @@ import {
   useCurrentUser,
   useDb,
 } from '../mock/store'
-import type { Account, Post, PostKind, ReportTargetType } from '../types'
+import type { Account, Post, PostKind } from '../types'
 import {
   Avatar,
   Badge,
@@ -567,6 +570,101 @@ function BookmarkControl({ saved, compact, pending = false, onToggle }: {
 }
 
 // ---------- Cards ----------
+/** Menu "⋯" trên thẻ nội dung, tách ReportModal ra ngoài dropdown để không bị unmount khi đóng menu. */
+export function CardOverflowMenu({
+  targetType,
+  targetId,
+  authorId,
+  targetLabel,
+}: {
+  targetType: 'QUESTION' | 'ARTICLE'
+  targetId: string
+  authorId: string
+  targetLabel?: string
+}) {
+  const me = useAuthStore((state) => state.currentUser)
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const handleOutside = (e: MouseEvent) => {
+      if (!containerRef.current?.contains(e.target as Node)) setMenuOpen(false)
+    }
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('keydown', handleEsc)
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('keydown', handleEsc)
+    }
+  }, [menuOpen])
+
+  if (!isAuthenticated || !me || me.status !== 'ACTIVE' || me.role === 'ADMIN' || me.id === authorId) {
+    return null
+  }
+
+  return (
+    <>
+      <div
+        ref={containerRef}
+        className="relative"
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+      >
+        <IconButton
+          label="Tuỳ chọn nội dung"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            setMenuOpen((prev) => !prev)
+          }}
+        >
+          <MoreHorizontal className="size-5" />
+        </IconButton>
+        {menuOpen && (
+          <ul
+            role="menu"
+            className="absolute right-0 z-[500] mt-1 w-48 overflow-hidden rounded-md border border-neutral-200 bg-white py-1 shadow-md"
+          >
+            <li role="none">
+              <button
+                type="button"
+                role="menuitem"
+                className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-body-md text-neutral-900 hover:bg-neutral-100"
+                onClick={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setMenuOpen(false)
+                  setReportOpen(true)
+                }}
+              >
+                <Flag className="size-4 text-danger-700" aria-hidden />
+                Báo cáo vi phạm
+              </button>
+            </li>
+          </ul>
+        )}
+      </div>
+      <ReportModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        targetType={targetType}
+        targetId={targetId}
+        targetLabel={targetLabel}
+      />
+    </>
+  )
+}
+
 /** QuestionCard không có cột vote: BR-18 chỉ cho vote Article và Comment. */
 export function QuestionCard({ post, item, compact }: { post?: Post; item?: QuestionFeedItem; compact?: boolean }) {
   const db = useDb()
@@ -574,15 +672,20 @@ export function QuestionCard({ post, item, compact }: { post?: Post; item?: Ques
     return (
       <article className="group relative rounded-lg border border-neutral-200 bg-white p-4 shadow-sm transition-shadow duration-150 focus-within:border-primary-200 hover:border-primary-200 hover:shadow-md md:p-6">
         <div className="relative z-10 flex items-start justify-between gap-3">
-          <AuthorLine author={item.author} date={item.createdAt} edited={item.edited} />
-          <BookmarkButton postId={item.id} targetType="QUESTION" bookmarked={item.bookmarked} compact />
+          <div className="min-w-0 flex-1">
+            <AuthorLine author={item.author} date={item.createdAt} edited={item.edited} />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <BookmarkButton postId={item.id} targetType="QUESTION" bookmarked={item.bookmarked} compact />
+            <CardOverflowMenu targetType="QUESTION" targetId={item.id} authorId={item.author.id} targetLabel={item.title} />
+          </div>
         </div>
-        <h3 className="mt-3 line-clamp-2 text-h4 text-neutral-900 group-hover:text-primary-600">
+        <h3 className="mt-3 line-clamp-2 break-words text-h4 text-neutral-900 group-hover:text-primary-600">
           <Link to={`/questions/${item.id}`} className="after:absolute after:inset-0">{item.title}</Link>
         </h3>
-        {!compact && <p className="mt-2 line-clamp-2 text-body-md text-neutral-700">{item.excerpt}</p>}
+        {!compact && <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{item.excerpt}</p>}
         <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
             {item.tags.map((t) => <TagChip key={t.id} tag={t} to={`/?tag=${t.id}`} />)}
           </div>
           <p className="flex items-center gap-4 text-caption text-neutral-700">
@@ -602,20 +705,25 @@ export function QuestionCard({ post, item, compact }: { post?: Post; item?: Ques
   return (
     <article className={cn('group relative rounded-lg border border-neutral-200 bg-white p-4 shadow-sm transition-shadow duration-150 focus-within:border-primary-200 hover:border-primary-200 hover:shadow-md md:p-6', answered && 'border-l-4 border-l-teal-600')}>
       <div className="relative z-10 flex items-start justify-between gap-3">
-        <AuthorLine account={author} date={post.createdAt} edited={!!post.editedAt} />
-        <BookmarkButton postId={post.id} compact />
+        <div className="min-w-0 flex-1">
+          <AuthorLine account={author} date={post.createdAt} edited={!!post.editedAt} />
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <BookmarkButton postId={post.id} compact />
+          <CardOverflowMenu targetType="QUESTION" targetId={post.id} authorId={post.authorId} targetLabel={post.title} />
+        </div>
       </div>
       {answered && (
         <p className="mt-3">
           <Badge tone="success" icon={<Stethoscope className="size-3.5" aria-hidden />}>Bác sĩ đã trả lời</Badge>
         </p>
       )}
-      <h3 className="mt-3 line-clamp-2 text-h4 text-neutral-900 group-hover:text-primary-600">
+      <h3 className="mt-3 line-clamp-2 break-words text-h4 text-neutral-900 group-hover:text-primary-600">
         <Link to={`/questions/${post.id}`} className="after:absolute after:inset-0">{post.title}</Link>
       </h3>
-      {!compact && <p className="mt-2 line-clamp-2 text-body-md text-neutral-700">{excerpt(post.body)}</p>}
+      {!compact && <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{excerpt(post.body)}</p>}
       <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap gap-2">
           {post.tagIds.map((id) => <TagChip key={id} tagId={id} />)}
         </div>
         <p className="flex items-center gap-4 text-caption text-neutral-700">
@@ -643,19 +751,22 @@ export function ArticleCard({ post, item, row }: { post?: Post; item?: ArticleFe
             )}
           </div>
         )}
-        <div className="flex-1 p-4 md:p-6">
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
+        <div className="min-w-0 flex-1 p-4 md:p-6">
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap gap-2">
               {item.tags.slice(0, 2).map((t) => <TagChip key={t.id} tag={t} to={`/articles?tag=${t.id}`} />)}
             </div>
-            <BookmarkButton postId={item.id} targetType="ARTICLE" bookmarked={item.bookmarked} compact />
+            <div className="flex shrink-0 items-center gap-1">
+              <BookmarkButton postId={item.id} targetType="ARTICLE" bookmarked={item.bookmarked} compact />
+              <CardOverflowMenu targetType="ARTICLE" targetId={item.id} authorId={item.author.id} targetLabel={item.title} />
+            </div>
           </div>
-          <h3 className="mt-3 line-clamp-2 text-h4 font-semibold text-neutral-900 group-hover:text-primary-600">
+          <h3 className="mt-3 line-clamp-2 break-words text-h4 font-semibold text-neutral-900 group-hover:text-primary-600">
             <Link to={`/articles/${item.id}`} className="after:absolute after:inset-0">{item.title}</Link>
           </h3>
-          <p className="mt-2 line-clamp-2 text-body-md text-neutral-700">{item.excerpt}</p>
+          <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{item.excerpt}</p>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="relative z-10"><AuthorLine author={item.author} date={item.createdAt} edited={item.edited} /></div>
+            <div className="relative z-10 min-w-0"><AuthorLine author={item.author} date={item.createdAt} edited={item.edited} /></div>
             <p className="flex items-center gap-3 text-caption text-neutral-700">
               <span className="inline-flex items-center gap-1"><ArrowBigUp className="size-4" aria-hidden />{item.score}</span>
               <span className="inline-flex items-center gap-1"><MessageSquare className="size-4" aria-hidden />{item.commentCount}</span>
@@ -675,16 +786,22 @@ export function ArticleCard({ post, item, row }: { post?: Post; item?: ArticleFe
           {post.images[0] ? <img src={post.images[0]} alt="" loading="lazy" className="size-full object-cover" /> : <div className="flex size-full items-center justify-center text-teal-700"><Stethoscope className="size-12" aria-hidden /></div>}
         </div>
       )}
-      <div className="flex-1 p-4 md:p-6">
-        <div className="relative z-10 flex flex-wrap gap-2">
-          {post.tagIds.slice(0, 2).map((id) => <TagChip key={id} tagId={id} />)}
+      <div className="min-w-0 flex-1 p-4 md:p-6">
+        <div className="relative z-10 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
+            {post.tagIds.slice(0, 2).map((id) => <TagChip key={id} tagId={id} />)}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <BookmarkButton postId={post.id} compact />
+            <CardOverflowMenu targetType="ARTICLE" targetId={post.id} authorId={post.authorId} targetLabel={post.title} />
+          </div>
         </div>
-        <h3 className="mt-3 line-clamp-2 text-h4 font-semibold text-neutral-900 group-hover:text-primary-600">
+        <h3 className="mt-3 line-clamp-2 break-words text-h4 font-semibold text-neutral-900 group-hover:text-primary-600">
           <Link to={`/articles/${post.id}`} className="after:absolute after:inset-0">{post.title}</Link>
         </h3>
-        <p className="mt-2 line-clamp-2 text-body-md text-neutral-700">{excerpt(post.body, 140)}</p>
+        <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{excerpt(post.body, 140)}</p>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="relative z-10"><AuthorLine account={author} date={post.createdAt} edited={!!post.editedAt} /></div>
+          <div className="relative z-10 min-w-0"><AuthorLine account={author} date={post.createdAt} edited={!!post.editedAt} /></div>
           <p className="flex items-center gap-3 text-caption text-neutral-700">
             <span className="inline-flex items-center gap-1"><Clock className="size-4" aria-hidden />{readingMinutes(post.body)} phút đọc</span>
             <span className="inline-flex items-center gap-1"><ArrowBigUp className="size-4" aria-hidden />{score}</span>
@@ -702,18 +819,26 @@ export function PostCard({ post, tagItem }: { post?: Post; tagItem?: TagContentI
     return (
       <article className={cn('group relative rounded-lg border border-neutral-200 p-4 shadow-sm transition-shadow duration-150 hover:shadow-md md:p-6', isArticle ? 'bg-teal-50' : 'bg-white')}>
         <div className="relative z-10 flex items-start justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <Badge tone={isArticle ? 'success' : 'info'}>{isArticle ? 'Bài viết' : 'Câu hỏi'}</Badge>
             <AuthorLine author={tagItem.author} date={tagItem.createdAt} edited={tagItem.edited} />
           </div>
-          <BookmarkButton postId={tagItem.id} targetType={tagItem.contentType} bookmarked={tagItem.bookmarked} compact />
+          <div className="flex shrink-0 items-center gap-1">
+            <BookmarkButton postId={tagItem.id} targetType={tagItem.contentType} bookmarked={tagItem.bookmarked} compact />
+            <CardOverflowMenu
+              targetType={tagItem.contentType}
+              targetId={tagItem.id}
+              authorId={tagItem.author.id}
+              targetLabel={tagItem.title}
+            />
+          </div>
         </div>
-        <h3 className="mt-3 line-clamp-2 text-h4 text-neutral-900 group-hover:text-primary-600">
+        <h3 className="mt-3 line-clamp-2 break-words text-h4 text-neutral-900 group-hover:text-primary-600">
           <Link to={`/${isArticle ? 'articles' : 'questions'}/${tagItem.id}`} className="after:absolute after:inset-0">{tagItem.title}</Link>
         </h3>
-        <p className="mt-2 line-clamp-2 text-body-md text-neutral-700">{tagItem.excerpt}</p>
+        <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{tagItem.excerpt}</p>
         <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
+          <div className="flex min-w-0 flex-wrap gap-2">
             {tagItem.tags.map((t) => <TagChip key={t.id} tag={t} />)}
           </div>
           <p className="flex items-center gap-4 text-caption text-neutral-700">
@@ -1096,51 +1221,52 @@ export function StatusBadge({ status, override }: { status: string; override?: s
   return <Badge tone={s.tone}>{override ?? s.label}</Badge>
 }
 
-// ---------- Report ----------
-const REPORT_CATEGORIES = ['Quảng cáo thuốc, sản phẩm không rõ nguồn gốc', 'Thông tin y tế sai lệch', 'Giả mạo hoặc lừa đảo', 'Ngôn từ thù địch, quấy rối', 'Khác']
-
 /** Có thể dùng độc lập (kèm nút) hoặc điều khiển từ ngoài (`controlledOpen` + `noTrigger`) khi nút kích hoạt nằm trong menu tự đóng. */
-export function ReportButton({ targetType, targetId, compact, controlledOpen, onControlledClose, noTrigger }: { targetType: ReportTargetType; targetId: string; compact?: boolean; controlledOpen?: boolean; onControlledClose?: () => void; noTrigger?: boolean }) {
-  const me = useCurrentUser()
+export function ReportButton({
+  targetType,
+  targetId,
+  targetLabel,
+  compact,
+  controlledOpen,
+  onControlledClose,
+  noTrigger,
+}: {
+  targetType: LegacyOrApiReportTargetType
+  targetId: string
+  targetLabel?: string
+  compact?: boolean
+  controlledOpen?: boolean
+  onControlledClose?: () => void
+  noTrigger?: boolean
+}) {
+  const me = useAuthStore((state) => state.currentUser)
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const [innerOpen, setInnerOpen] = useState(false)
   const open = controlledOpen ?? innerOpen
-  const setOpen = (v: boolean) => (controlledOpen === undefined ? setInnerOpen(v) : !v && onControlledClose?.())
-  const [category, setCategory] = useState(REPORT_CATEGORIES[0])
-  const [reason, setReason] = useState('')
-  const { run, loading, error } = useAction()
-  if (!me || me.role === 'ADMIN') return null
-  const submit = async () => {
-    const ok = await run(() => call(() => { api.report(targetType, targetId, category, reason); return true }), { silent: true })
-    if (ok) {
-      toast.success('Đã gửi báo cáo. Ban Quản trị sẽ xem xét.')
-      setOpen(false)
-      setReason('')
-    }
-  }
+  const close = () => (controlledOpen === undefined ? setInnerOpen(false) : onControlledClose?.())
+
+  if (!isAuthenticated || !me || me.status !== 'ACTIVE' || me.role === 'ADMIN') return null
+
   return (
     <>
       {!noTrigger && (
-        <button type="button" onClick={() => setOpen(true)} className="inline-flex h-11 items-center gap-2 rounded-md px-2 text-body-md font-semibold text-neutral-700 hover:bg-neutral-100" aria-label="Báo cáo vi phạm">
+        <button
+          type="button"
+          onClick={() => setInnerOpen(true)}
+          className="inline-flex h-11 items-center gap-2 rounded-md px-2 text-body-md font-semibold text-neutral-700 hover:bg-neutral-100"
+          aria-label="Báo cáo vi phạm"
+        >
           <Flag className="size-5" aria-hidden />
           {!compact && 'Báo cáo'}
         </button>
       )}
-      <Modal open={open} onClose={() => setOpen(false)} title="Báo cáo vi phạm" size="sm"
-        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Huỷ</Button><Button variant="danger" loading={loading} onClick={submit}>Gửi báo cáo</Button></>}>
-        <fieldset className="space-y-1">
-          <legend className="mb-2 text-body-md font-medium">Loại vi phạm <span className="text-danger-600">*</span></legend>
-          {REPORT_CATEGORIES.map((c) => (
-            <label key={c} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 text-body-md hover:bg-neutral-100">
-              <input type="radio" name="report-category" checked={category === c} onChange={() => setCategory(c)} className="size-[18px] accent-primary-700" />
-              {c}
-            </label>
-          ))}
-        </fieldset>
-        <div className="mt-4">
-          <Textarea label="Mô tả" required value={reason} onChange={(e) => setReason(e.target.value)} max={LIMITS.reason} error={error?.message} placeholder="Mô tả ngắn gọn nội dung vi phạm…" />
-        </div>
-        <p className="mt-3 text-caption text-neutral-700">Danh tính người báo cáo không được tiết lộ cho bên bị báo cáo.</p>
-      </Modal>
+      <ReportModal
+        open={open}
+        onClose={close}
+        targetType={normalizeReportTargetType(targetType)}
+        targetId={targetId}
+        targetLabel={targetLabel}
+      />
     </>
   )
 }
