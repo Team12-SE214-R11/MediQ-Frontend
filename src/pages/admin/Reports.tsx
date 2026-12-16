@@ -4,7 +4,7 @@ import { Check, ExternalLink, ShieldAlert, Trash2 } from 'lucide-react'
 import type { ReportAction, ReportDetail, ReportStatus, ReportTargetType } from '../../api/admin-reports'
 import { HttpApiError } from '../../api/client'
 import { ImageGrid, StatusBadge } from '../../components/domain'
-import { Button, Drawer, ErrorBanner, InfoBox, Select, Tabs, TextInput, toast } from '../../components/ui'
+import { Button, Drawer, ErrorBanner, InfoBox, Select, Tabs, toast } from '../../components/ui'
 import { useAdminAccount } from '../../hooks/use-admin-accounts'
 import { useReportedImages, useReportDetail, useReportQueue, useReportTransition } from '../../hooks/use-admin-reports'
 import { formatDateTime, LIMITS } from '../../lib/utils'
@@ -28,7 +28,6 @@ const resultMessages: Record<ReportAction, string> = {
 
 export function ReportsQueuePage() {
   const [params, setParams] = useSearchParams()
-  const [reason, setReason] = useState('')
   const [openId, setOpenId] = useState<string | null>(null)
   const status = statuses.find((item) => item.value === params.get('status'))?.value ?? 'PENDING'
   const targetType = (Object.keys(targets) as ReportTargetType[]).find((key) => key === params.get('targetType'))
@@ -37,8 +36,7 @@ export function ReportsQueuePage() {
   const queue = useReportQueue({
     page: Number.isSafeInteger(page) && page > 0 ? page : 1, size: LIMITS.pageSize, status, targetType, relatedUserId,
   })
-  const query = reason.trim().toLocaleLowerCase('vi')
-  const rows = queue.data?.items.filter((row) => row.reason.toLocaleLowerCase('vi').includes(query)) ?? []
+  const rows = queue.data?.items ?? []
 
   function changeFilter(name: string, value: string) {
     const next = new URLSearchParams(params)
@@ -57,14 +55,12 @@ export function ReportsQueuePage() {
           <option value="">Tất cả</option>
           {Object.entries(targets).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
         </Select>
-        <TextInput type="search" label="Lọc lý do trong trang này" value={reason} onChange={(event) => setReason(event.target.value)} />
         {relatedUserId && <Button variant="outline" onClick={() => changeFilter('relatedUserId', '')}>Bỏ lọc theo tài khoản</Button>}
       </div>
       {queue.isPending && <AdminLoading />}
       {queue.isError && <AdminError error={queue.error} retry={() => void queue.refetch()} />}
       {queue.isSuccess && (
         <>
-          {query && <p className="mb-3 text-body-md text-neutral-700" role="status">{rows.length} báo cáo khớp trên trang này. Chuyển trang để kiểm tra các báo cáo khác.</p>}
           <Table head={['Mã báo cáo', 'Đối tượng', 'Lý do', 'Thời điểm gửi', 'Trạng thái', 'Thao tác']} empty={!rows.length}>
             {rows.map((row) => (
               <tr key={row.id} className="cursor-pointer hover:bg-neutral-50" onClick={() => setOpenId(row.id)}>
