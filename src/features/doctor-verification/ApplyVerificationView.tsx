@@ -10,7 +10,7 @@ import {
   useVerificationStatus,
 } from '../../hooks/useDoctorVerification'
 import { LIMITS, cn } from '../../lib/utils'
-import { useCurrentUser } from '../../mock/store'
+import { useCurrentUser } from '../../store/auth'
 import { CertificateFilePicker } from './CertificateFilePicker'
 import { VERIFICATION_GUIDE } from './verification-utils'
 

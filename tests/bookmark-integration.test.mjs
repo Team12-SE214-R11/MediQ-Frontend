@@ -47,7 +47,7 @@ async function loadModule(code, dependencies) {
 async function harness(transport) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } } })
   const state = { currentUser: { id: 'member-a', role: 'NORMAL_USER', status: 'ACTIVE' }, isAuthenticated: true }
-  const requests = [], notifications = [], mutations = [], observations = [], hookCalls = [], localCalls = []
+  const requests = [], notifications = [], mutations = [], observations = [], hookCalls = []
   const useAuthStore = (select) => select(state)
   useAuthStore.getState = () => state
   const sharedUi = { toast: { success: (message) => notifications.push(['success', message]), error: (message) => notifications.push(['error', message]) } }
@@ -84,7 +84,6 @@ async function harness(transport) {
     '../lib/utils': { LIMITS: { pageSize: 20 } },
     './use-bookmarks': bookmarks,
   })
-  const prototype = { id: 'prototype-member', role: 'NORMAL_USER', status: 'ACTIVE' }
   const auth = await loadModule(authSource, { zustand: { create: () => useAuthStore } })
   const domain = await loadModule(domainSource, {
     react: { useState: (value) => [typeof value === 'function' ? value() : value, () => {}], useRef: (value) => ({ current: value }), useEffect() {} },
@@ -107,13 +106,8 @@ async function harness(transport) {
     '../lib/api-client': { apiClient: {} },
     '../hooks/useUploadImage': { mapImageUploadError() {}, useUploadImage() {} },
     '../lib/utils': {
-      LIMITS: {}, cn: (...values) => values.filter(Boolean).join(' '), excerpt: (value) => value,
-      formatDateTime: (value) => value, maskLicense: (value) => value, readingMinutes: () => 1, timeAgo: () => '', uid: () => '',
-    },
-    '../mock/store': {
-      DELETED_NAME: 'Tài khoản đã xoá', accountById() {}, activeComments() {}, api: { toggleBookmark: (id) => { localCalls.push(id); return true } },
-      call() {}, displayNameOf() {}, doctorProfileOf() {}, hasDoctorAnswer() {}, isBookmarked: () => false,
-      isVerifiedDoctor: () => false, myVote() {}, scoreOf() {}, useCurrentUser: () => prototype, useDb: () => ({}),
+      DELETED_NAME: 'Tài khoản đã xoá', LIMITS: {}, cn: (...values) => values.filter(Boolean).join(' '),
+      formatDateTime: (value) => value, timeAgo: () => '', uid: () => '',
     },
     './ui': { ...names('Avatar Badge Button ErrorBanner IconButton Modal Pagination SkeletonList Textarea'), ...sharedUi, useAction() {} },
   })
@@ -129,7 +123,7 @@ async function harness(transport) {
     return result
   }
   return {
-    client, state, requests, notifications, hookCalls, localCalls, bookmarks, domain, render, click, savedMutation,
+    client, state, requests, notifications, hookCalls, bookmarks, domain, render, click, savedMutation,
     settle: () => Promise.all(mutations),
     dispose() { observations.forEach((observer) => observer.destroy()); client.clear() },
   }
@@ -277,17 +271,7 @@ test('phản hồi bookmark cũ không đổi trạng thái hay thông báo củ
   assert.equal(h.client.getQueryData(h.bookmarks.bookmarkKeys.status('member-b', target)), undefined)
 })
 
-test('nút prototype không gắn hook API hoặc gửi ID mẫu lên backend', async (t) => {
-  const h = await harness()
-  t.after(h.dispose)
-  h.click(h.render({ targetType: undefined, postId: 'mock-question' }))
-  await h.settle()
-  assert.deepEqual(h.localCalls, ['mock-question'])
-  assert.equal(h.hookCalls.length, 0)
-  assert.equal(h.requests.length, 0)
-})
-
-test('nút API bỏ qua tài khoản prototype khi phiên thật không có quyền tương tác', async (t) => {
+test('nút API ẩn khi phiên thật không có quyền tương tác', async (t) => {
   const h = await harness()
   t.after(h.dispose)
   for (const viewer of [null, { id: 'admin', role: 'ADMIN', status: 'ACTIVE' }, { id: 'suspended', role: 'NORMAL_USER', status: 'SUSPENDED' }]) {

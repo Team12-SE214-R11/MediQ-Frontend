@@ -2,12 +2,14 @@ import { Copy, Fingerprint, Lock, Pencil, Plus, Settings, ShieldCheck, Trash2 } 
 import { QRCodeSVG } from 'qrcode.react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { HttpApiError } from '../api/client'
+import { usePublicProfile } from '../hooks/use-doctor-profile'
+import { useCurrentUser } from '../store/auth'
 import { Disclaimer, DoctorBadge, ReportButton } from '../components/domain'
-import { Avatar, Badge, Breadcrumb, Button, Card, ErrorBanner, InfoBox, Modal, TextInput, Textarea, toast, useAction } from '../components/ui'
+import { Avatar, Badge, Breadcrumb, Button, Card, ErrorBanner, InfoBox, Modal, SkeletonList, TextInput, Textarea, toast, useAction } from '../components/ui'
 import { NotFoundPage } from '../layouts'
 import { PasswordInput, PasswordStrength } from './auth'
-import { LIMITS, cn, formatDate, maskEmail, passwordChecks, readImageFile } from '../lib/utils'
-import { clearRemoteSession, doctorProfileOf, isVerifiedDoctor, useCurrentUser, useDb } from '../mock/store'
+import { LIMITS, cn, formatDate, passwordChecks, readImageFile } from '../lib/utils'
 import { applySession } from '../app/session'
 import { apiClient, fromBase64Url, sessionToken, toBase64Url, type PasskeySummary, type RegisterPasskeyOptions } from '../lib/api-client'
 
@@ -18,31 +20,33 @@ const NARROW = 'mx-auto max-w-[845px]'
 
 // ---------- WF-USR-01 ----------
 export function UserProfilePage() {
-  const { username } = useParams()
-  const db = useDb()
+  const { userId } = useParams()
   const me = useCurrentUser()!
   const navigate = useNavigate()
-  const account = username ? db.accounts.find((a) => a.username === username && a.status !== 'DELETED') : me
-  if (!account || account.role === 'ADMIN') return <NotFoundPage />
+  const other = usePublicProfile(userId && userId !== me.id ? userId : undefined)
+  const account = userId && userId !== me.id ? other.data : me
+  if (other.error instanceof HttpApiError && [403, 404, 422].includes(other.error.status)) return <NotFoundPage />
+  if (other.error) return <div className={NARROW}><ErrorBanner message={other.error.message} onRetry={() => void other.refetch()} /></div>
+  if (!account) return <div className={NARROW}><SkeletonList count={1} /></div>
+  if (account.id !== me.id && me.role === 'ADMIN') return <NotFoundPage />
   const mine = account.id === me.id
-  const profile = doctorProfileOf(db, account.id)
-  const doctor = isVerifiedDoctor(account)
+  const doctor = account.verifiedDoctor
   return (
     <div className={NARROW}>
       <Breadcrumb items={['Trang chủ', mine ? 'Hồ sơ của tôi' : 'Hồ sơ']} />
       <Card>
         <div className="flex flex-col items-center gap-4 text-center md:flex-row md:items-start md:text-left">
-          <Avatar name={account.displayName} src={account.avatar} size={96} ring={doctor} />
+          <Avatar name={account.displayName ?? ''} src={account.avatarUrl} size={96} ring={doctor} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center justify-center gap-3 md:justify-start">
               <h1 className="text-h3 break-words text-neutral-950 md:text-h2">{account.displayName}</h1>
-              <DoctorBadge account={account} size="md" />
+              <DoctorBadge author={account} size="md" />
               {account.status === 'SUSPENDED' && <Badge tone="danger">Tạm khoá</Badge>}
             </div>
             <p className="mt-1 text-body-md break-all text-neutral-700">@{account.username}</p>
-            {mine && <p className="mt-1 text-caption text-neutral-700">Email ({maskEmail(account.email)}) không hiển thị công khai.</p>}
+            {mine && <p className="mt-1 text-caption text-neutral-700">Email của bạn không hiển thị công khai.</p>}
           </div>
-          {!mine && <ReportButton targetType="ACCOUNT" targetId={account.id} targetLabel={account.displayName} />}
+          {!mine && <ReportButton targetType="ACCOUNT" targetId={account.id} targetLabel={account.displayName ?? ''} />}
         </div>
         {mine && (
           <div className="mt-4 flex flex-col gap-3 md:flex-row">
@@ -53,7 +57,8 @@ export function UserProfilePage() {
         )}
         <h2 className="mt-6 text-h4 font-semibold">Giới thiệu</h2>
         <p className="mt-2 text-body-lg break-words whitespace-pre-line text-neutral-700">{account.bio || 'Chưa có giới thiệu.'}</p>
-        {profile && (doctor || mine) && (profile.visible || mine) && (
+        {/* Backend hiện luôn trả doctorProfileUrl = null (chưa có DoctorBadgeLookup của module verification), nên cũng dựa vào verifiedDoctor. */}
+        {(account.doctorProfileUrl || doctor) && (
           <Link to={`/doctor/${account.id}`} className="mt-2 inline-flex min-h-11 items-center text-body-md font-semibold text-primary-500 underline">Xem hồ sơ chuyên môn của bác sĩ →</Link>
         )}
         {mine && !doctor && (
@@ -76,8 +81,8 @@ export function EditProfilePage() {
   const me = useCurrentUser()!
   const navigate = useNavigate()
   const [displayName, setDisplayName] = useState(me.displayName)
-  const [bio, setBio] = useState(me.bio)
-  const [avatar, setAvatar] = useState(me.avatar)
+  const [bio, setBio] = useState(me.bio ?? '')
+  const [avatar, setAvatar] = useState(me.avatarUrl)
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const file = useRef<HTMLInputElement>(null)
   const { run, loading, error } = useAction()
@@ -98,7 +103,7 @@ export function EditProfilePage() {
         const uploaded = await apiClient.uploadAvatar(avatarFile)
         return { ...profile, avatarUrl: uploaded.thumbnailUrl }
       }
-      if (!avatar && me.avatar) await apiClient.deleteAvatar()
+      if (!avatar && me.avatarUrl) await apiClient.deleteAvatar()
       return profile
     }, { silent: true })
     if (result) {
@@ -114,7 +119,7 @@ export function EditProfilePage() {
       <Card>
         <h2 className="text-h4 font-semibold">Ảnh đại diện</h2>
         <div className="mt-4 flex flex-wrap items-center gap-4">
-          <Avatar name={displayName || me.displayName} src={avatar} size={96} />
+          <Avatar name={displayName || (me.displayName ?? '')} src={avatar} size={96} />
           <div className="space-y-2">
             <div className="flex flex-wrap gap-3">
               <input ref={file} type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden onChange={(e) => void pick(e.target.files?.[0])} aria-label="Tải ảnh đại diện mới" />
@@ -129,7 +134,6 @@ export function EditProfilePage() {
         <h2 className="text-h4 font-semibold">Thông tin công khai</h2>
         <TextInput label="Tên hiển thị" required value={displayName} onChange={(e) => setDisplayName(e.target.value)} max={LIMITS.displayName} error={error?.fieldError('displayName')} />
         <Textarea label="Giới thiệu (Bio)" value={bio} onChange={(e) => setBio(e.target.value)} max={LIMITS.bio} error={error?.fieldError('bio')} />
-        <TextInput label="Email" value={maskEmail(me.email)} disabled readOnly prefix={<Lock className="size-4" />} hint="Không thể đổi sau khi đăng ký." />
         <TextInput label="Username" value={`@${me.username}`} disabled readOnly prefix={<Lock className="size-4" />} hint="Không thể đổi sau khi đăng ký." />
       </Card>
       {me.role === 'VERIFIED_DOCTOR' && (
@@ -226,7 +230,7 @@ export function SecurityPage() {
     }
   }
   const deleteAccount = async () => {
-    const ok = await remove.run(async () => { await apiClient.deleteAccount(delPw); sessionToken.clear(); clearRemoteSession(); return true }, { silent: true })
+    const ok = await remove.run(async () => { await apiClient.deleteAccount(delPw); sessionToken.clear(); return true }, { silent: true })
     if (ok) {
       toast.success('Tài khoản đã được xoá')
       navigate('/login')

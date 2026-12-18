@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ClipboardList,
   FileSearch,
-  FlaskConical,
   Flag,
   Hash,
   Home,
@@ -29,7 +28,7 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { DoctorBadge } from './components/domain'
 import { Footer } from './components/footer'
-import { Avatar, Button, Drawer, ErrorBanner, IconButton, Modal, SkeletonList } from './components/ui'
+import { Avatar, Button, Drawer, ErrorBanner, IconButton, SkeletonList } from './components/ui'
 import { NotificationItem } from './features/notifications/NotificationItem'
 import { useDashboard } from './hooks/use-admin'
 import { formatUnreadBadge } from './features/notifications/notification-utils'
@@ -40,10 +39,8 @@ import {
 } from './hooks/useNotifications'
 import { cn } from './lib/utils'
 import { safeLoginRedirect } from './lib/auth-redirect'
-import { api, useCurrentUser, useDb, useStore } from './mock/store'
 import { apiClient } from './lib/api-client'
-import { useAuthStore } from './store/auth'
-import { clearRemoteSession } from './mock/store'
+import { useAuthStore, useCurrentUser } from './store/auth'
 import type { Role } from './types'
 
 export function Logo({ dark }: { dark?: boolean }) {
@@ -275,7 +272,6 @@ function useLogout() {
   const navigate = useNavigate()
   return () => {
     void apiClient.logout().catch(() => undefined).finally(() => {
-      clearRemoteSession()
       navigate('/login')
     })
   }
@@ -311,7 +307,7 @@ function UserMenu() {
   return (
     <div className="relative" ref={ref}>
       <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label="Menu tài khoản" onClick={() => setOpen((o) => !o)} className="flex h-11 min-w-11 items-center gap-1 rounded-md px-1 hover:bg-neutral-100">
-        <Avatar name={me.displayName} src={me.avatar} size={36} ring={me.role === 'VERIFIED_DOCTOR'} />
+        <Avatar name={me.displayName} src={me.avatarUrl} size={36} ring={me.role === 'VERIFIED_DOCTOR'} />
         <ChevronDown className="size-4 text-neutral-700" aria-hidden />
       </button>
       {open && (
@@ -415,10 +411,10 @@ export function AppLayout() {
       <Drawer open={drawer} onClose={() => setDrawer(false)} title="Menu" side="left">
         <div className="-m-4">
           <div className="flex items-center gap-3 border-b border-neutral-200 p-4">
-            <Avatar name={me.displayName} src={me.avatar} size={48} ring={me.role === 'VERIFIED_DOCTOR'} />
+            <Avatar name={me.displayName} src={me.avatarUrl} size={48} ring={me.role === 'VERIFIED_DOCTOR'} />
             <div className="min-w-0">
               <p className="truncate text-body-md font-semibold">{me.displayName}</p>
-              <DoctorBadge account={me} />
+              <DoctorBadge author={me} />
             </div>
           </div>
           <ul onClick={() => setDrawer(false)} className="border-b border-neutral-200">
@@ -557,7 +553,6 @@ export function SuspendedPage() {
     if (isAuthenticated) logout()
     else {
       clearSession()
-      clearRemoteSession()
       navigate('/login', { replace: true })
     }
   }
@@ -575,54 +570,5 @@ export function SuspendedPage() {
         <Button variant="outline" onClick={leave}>{isAuthenticated ? 'Đăng xuất' : 'Quay lại đăng nhập'}</Button>
       </Centered>
     </div>
-  )
-}
-
-// ---------- Thanh demo: đổi nhanh vai trò ----------
-const DEMO_ACCOUNTS = [
-  { id: 'u-lan', note: 'Normal User' },
-  { id: 'u-tuan', note: 'Verified Doctor' },
-  { id: 'u-ha', note: 'User — hồ sơ bác sĩ bị từ chối' },
-  { id: 'u-admin', note: 'Admin' },
-  { id: 'u-spam', note: 'Tài khoản bị tạm khoá' },
-]
-
-export function DemoBar() {
-  const db = useDb()
-  const sessionId = useStore((s) => s.sessionUserId)
-  const [open, setOpen] = useState(false)
-  const navigate = useNavigate()
-  const pick = (id: string | null) => {
-    api.switchTo(id)
-    setOpen(false)
-    const acc = db.accounts.find((a) => a.id === id)
-    navigate(!acc ? '/login' : acc.status === 'SUSPENDED' ? '/suspended' : acc.role === 'ADMIN' ? '/admin' : '/')
-  }
-  return (
-    <>
-      <button type="button" onClick={() => setOpen(true)} className="fixed bottom-20 left-3 z-[1100] flex h-11 items-center gap-2 rounded-full bg-neutral-900 px-4 text-body-md font-semibold text-white shadow-xl md:bottom-4 md:left-4" aria-label="Mở bảng điều khiển demo">
-        <FlaskConical className="size-4" aria-hidden />Demo
-      </button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Bảng điều khiển demo" size="sm">
-        <p className="text-body-md text-neutral-700">Đổi nhanh vai trò để xem giao diện theo từng nhóm người dùng. Dữ liệu là giả lập, lưu trong trình duyệt.</p>
-        <ul className="mt-4 space-y-2">
-          <li><button type="button" onClick={() => pick(null)} className={cn('flex min-h-12 w-full items-center justify-between rounded-md border px-3 text-left text-body-md', sessionId === null ? 'border-primary-700 bg-primary-50' : 'border-neutral-300 hover:bg-neutral-100')}><span className="font-semibold">Guest</span><span className="text-neutral-700">Chưa đăng nhập</span></button></li>
-          {DEMO_ACCOUNTS.map(({ id, note }) => {
-            const acc = db.accounts.find((a) => a.id === id)
-            if (!acc) return null
-            return (
-              <li key={id}>
-                <button type="button" onClick={() => pick(id)} className={cn('flex min-h-12 w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left text-body-md', sessionId === id ? 'border-primary-700 bg-primary-50' : 'border-neutral-300 hover:bg-neutral-100')}>
-                  <span className="font-semibold">{acc.displayName}</span><span className="text-right text-neutral-700">{note}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-        <div className="mt-6 border-t border-neutral-200 pt-4">
-          <Button variant="danger" full onClick={() => { api.resetDemo(); setOpen(false); navigate('/login') }}>Reset dữ liệu demo</Button>
-        </div>
-      </Modal>
-    </>
   )
 }

@@ -25,7 +25,7 @@ function SavedItem({ item }: { item: BookmarkItem }) {
           {author && (
             <div className="flex flex-wrap items-center gap-2">
               <Avatar name={author.displayName} src={author.avatarUrl} size={32} ring={author.verifiedDoctor} />
-              <Link to={author.verifiedDoctor ? `/doctor/${author.id}` : `/users/${author.username}`} className="text-body-md font-semibold break-words text-neutral-700 hover:underline">{author.displayName}</Link>
+              <Link to={author.verifiedDoctor ? `/doctor/${author.id}` : `/users/${author.id}`} className="text-body-md font-semibold break-words text-neutral-700 hover:underline">{author.displayName}</Link>
               {author.verifiedDoctor && <Badge tone="success" icon={<ShieldCheck className="size-3.5" aria-hidden />}>Bác sĩ đã xác minh</Badge>}
             </div>
           )}

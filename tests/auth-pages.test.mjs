@@ -18,8 +18,7 @@ async function createPage(name, { query = '', api = {} } = {}) {
   const timers = new Map()
   const toasts = []
   const navigations = []
-  const state = { pending2FA: 'pending-challenge' }
-  let remoteClears = 0
+  const state = { pendingTwoFactor: 'pending-challenge' }
   const calls = []
   const action = { loading: false, error: null, run: async (fn) => {
     action.error = null
@@ -47,8 +46,8 @@ async function createPage(name, { query = '', api = {} } = {}) {
     },
   }
   const ui = Object.fromEntries(['Button', 'ErrorBanner', 'IconButton', 'InfoBox', 'TextInput'].map((key) => [key, key]))
-  const useStore = (select) => select(state)
-  useStore.setState = (next) => Object.assign(state, next)
+  const useAuthStore = (select) => select(state)
+  useAuthStore.getState = () => ({ setPendingTwoFactor: (challengeToken) => { state.pendingTwoFactor = challengeToken } })
   const client = new Proxy({}, { get: (_, method) => async (...args) => {
     calls.push({ method, args })
     return api[method] ? api[method](...args) : { message: 'OK' }
@@ -60,7 +59,7 @@ async function createPage(name, { query = '', api = {} } = {}) {
     'react-router': { Link: 'Link', useNavigate: () => (url) => navigations.push(url), useSearchParams: () => [new URLSearchParams(query)] },
     '../components/ui': { ...ui, toast: { success: (message) => toasts.push(message) }, useAction: () => action },
     '../lib/utils': { LIMITS: {}, cn: (...classes) => classes.join(' '), maskEmail: (email) => email, passwordChecks: () => ({ valid: true }) },
-    '../mock/store': { useStore, clearRemoteSession: () => { remoteClears++ } },
+    '../store/auth': { useAuthStore },
     '../lib/api-client': { apiClient: client, fromBase64Url: () => {}, toBase64Url: () => {} },
     '../app/session': { applySession: () => {}, loadProfile: () => client.getMe() },
     '../lib/auth-redirect': { safeLoginRedirect },
@@ -103,7 +102,7 @@ async function createPage(name, { query = '', api = {} } = {}) {
     }
   }
   render()
-  return { render, flushEffects, find, tick, calls, toasts, navigations, state, remoteClears: () => remoteClears }
+  return { render, flushEffects, find, tick, calls, toasts, navigations, state }
 }
 
 test('email token verification survives StrictMode effect replay without consuming the token twice', async () => {
@@ -150,8 +149,7 @@ test('2FA return-to-login clears pending state without calling authenticated log
   const page = await createPage('TwoFactorPage')
   page.flushEffects()
   page.find((node) => node.type === 'Link' && node.props.to === '/login').props.onClick()
-  assert.equal(page.state.pending2FA, null)
-  assert.equal(page.remoteClears(), 1)
+  assert.equal(page.state.pendingTwoFactor, null)
   assert.equal(page.calls.filter(({ method }) => method === 'logout').length, 0)
 })
 

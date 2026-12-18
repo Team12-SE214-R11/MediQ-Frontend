@@ -1,6 +1,5 @@
 import axios, { AxiosError, type AxiosProgressEvent, type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import type { components, operations } from '../api/generated'
-import { clearRemoteSession } from '../mock/store'
 import { useAuthStore } from '../store/auth'
 
 export type ApiErrorDetail = { field?: string; code: string; message: string }
@@ -121,7 +120,6 @@ let refreshPromise: Promise<string | null> | null = null
 
 function clearSession() {
   useAuthStore.getState().clearSession()
-  clearRemoteSession()
 }
 
 export const sessionToken = {
@@ -192,7 +190,6 @@ http.interceptors.response.use(
     if (apiError.status === 403 && apiError.code === 'ACCOUNT_SUSPENDED') {
       const suspendedUntil = apiError.details?.suspendedUntil
       useAuthStore.getState().markSuspended(typeof suspendedUntil === 'string' || suspendedUntil === null ? suspendedUntil : undefined)
-      clearRemoteSession()
       throw apiError
     }
     if (apiError.status === 401 && apiError.code === 'TOKEN_REVOKED') {

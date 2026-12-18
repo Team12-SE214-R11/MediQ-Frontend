@@ -32,9 +32,8 @@ async function renderGuard(name, { user = null, authenticated = !!user, initiali
     },
     './lib/utils': { cn: (...values) => values.filter(Boolean).join(' '), formatDate: (value) => value },
     './lib/auth-redirect': { safeLoginRedirect },
-    './mock/store': { api: {}, useDb: () => ({}), useStore: () => null, clearRemoteSession: () => events.push('clear-remote-session'), useCurrentUser: () => { throw new Error('Guard must not trust the persisted prototype account') } },
     './lib/api-client': { apiClient: { logout: async () => events.push('server-logout') } },
-    './store/auth': { useAuthStore: (selector) => selector(state) },
+    './store/auth': { useAuthStore: (selector) => selector(state), useCurrentUser: () => { throw new Error('Guard must read the auth store directly') } },
     './hooks/use-admin': { useDashboard: () => ({ data: null }) },
   }
   const context = createContext({})
@@ -184,7 +183,7 @@ test('marker-only suspension can return to login without calling authenticated l
   const button = findButton(result)
   assert.equal(button.props.children, 'Quay lại đăng nhập')
   button.props.onClick()
-  assert.deepEqual(events, ['clear-session', 'clear-remote-session', { to: '/login', replace: true }])
+  assert.deepEqual(events, ['clear-session', { to: '/login', replace: true }])
 })
 
 test('login return links keep valid local paths including query and anchor', () => {

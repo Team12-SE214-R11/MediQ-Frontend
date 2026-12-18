@@ -70,7 +70,6 @@ async function createHarness(transport) {
       AxiosError,
     },
     '../store/auth': { useAuthStore: { getState: () => state } },
-    '../mock/store': { clearRemoteSession: () => {} },
   }
 
   const apiModule = new SourceTextModule(apiClientSource, {
