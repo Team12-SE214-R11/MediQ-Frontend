@@ -68,6 +68,11 @@ async function createBootstrap({ initialState = {}, refresh = async () => 'old-t
   const queryClient = {
     cancelQueries: () => { queryEvents.push('cancel'); return Promise.resolve() },
     clear: () => queryEvents.push('clear'),
+    invalidateQueries: ({ predicate }) => {
+      const hit = (key) => predicate({ queryKey: [key] })
+      queryEvents.push(['verification', 'doctor-profile', 'public-profile', 'doctor-articles'].every(hit) && !['feed', 'questions', 'articles'].some(hit) ? 'invalidate' : 'bad-filter')
+      return Promise.resolve()
+    },
   }
   const apiClient = {
     refresh,
@@ -342,3 +347,25 @@ test('bootstrap preserves a suspension marker set by the API response', async ()
   assert.equal(bootstrap.state.isInitializing, false)
   assert.equal(bootstrap.clears, 0)
 })
+
+for (const [from, to, doctor] of [['NORMAL_USER', 'VERIFIED_DOCTOR', true], ['VERIFIED_DOCTOR', 'NORMAL_USER', false]]) {
+  test(`a refreshed token role ${from} -> ${to} updates currentUser without logging out`, async () => {
+    const bootstrap = await createBootstrap({
+      initialState: { currentRole: from, currentUser: { ...userOne, role: from, verifiedDoctor: !doctor } },
+      getMe: async () => ({ ...profileOne, verifiedDoctor: doctor }),
+    })
+    bootstrap.mount()
+    await settle()
+    bootstrap.queryEvents.length = 0
+    // Giống refreshAccessToken: chỉ đổi token + role, giữ sessionVersion.
+    bootstrap.state.setAccessToken('rotated-token', to, true)
+    bootstrap.render()
+    bootstrap.flushEffects()
+    await settle()
+    assert.equal(bootstrap.state.currentUser.role, to)
+    assert.equal(bootstrap.state.currentUser.verifiedDoctor, doctor)
+    assert.equal(bootstrap.state.isAuthenticated, true)
+    assert.equal(bootstrap.clears, 0)
+    assert.deepEqual(bootstrap.queryEvents, ['invalidate'])
+  })
+}
