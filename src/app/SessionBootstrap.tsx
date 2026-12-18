@@ -4,10 +4,15 @@ import { apiClient, HttpApiError, sessionRole, sessionToken } from '../lib/api-c
 import { useAuthStore } from '../store/auth'
 import { applySession, loadProfile } from './session'
 
+// Query phụ thuộc role của người xem: trạng thái xác minh và hồ sơ bác sĩ.
+const ROLE_QUERY_KEYS = new Set(['verification', 'doctor-profile', 'public-profile', 'doctor-articles'])
+
 export function SessionBootstrap({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const userId = useAuthStore((state) => state.currentUser?.id)
   const previousUserId = useRef(userId)
+  const tokenRole = useAuthStore((state) => state.currentRole)
+  const profileRole = useAuthStore((state) => state.currentUser?.role)
   useEffect(() => {
     if (previousUserId.current && previousUserId.current !== userId) {
       // Xoá cache riêng tư khi đăng xuất/đổi tài khoản, kể cả request đang chờ.
@@ -16,6 +21,18 @@ export function SessionBootstrap({ children }: { children: ReactNode }) {
     }
     previousUserId.current = userId
   }, [queryClient, userId])
+  useEffect(() => {
+    // Refresh sau khi admin đổi role (duyệt/thu hồi bác sĩ) chỉ cập nhật token: đồng bộ lại profile và các query phụ thuộc role.
+    if (!tokenRole || !profileRole || tokenRole === profileRole) return
+    let active = true
+    const sessionVersion = useAuthStore.getState().sessionVersion
+    void loadProfile(tokenRole).then((profile) => {
+      if (!active || useAuthStore.getState().sessionVersion !== sessionVersion) return
+      applySession(profile, tokenRole)
+      void queryClient.invalidateQueries({ predicate: ({ queryKey }) => ROLE_QUERY_KEYS.has(String(queryKey[0])) })
+    }).catch(() => { /* giữ giao diện hiện tại; lần refresh hoặc tải lại trang sau sẽ đồng bộ */ })
+    return () => { active = false }
+  }, [queryClient, tokenRole, profileRole])
   useEffect(() => {
     let active = true
     void (async () => {
