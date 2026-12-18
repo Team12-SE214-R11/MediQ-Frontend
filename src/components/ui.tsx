@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { cn } from '../lib/utils'
 import { ApiError } from '../mock/store'
@@ -31,8 +32,8 @@ const VARIANT: Record<Variant, string> = {
   ghost: 'text-neutral-700 hover:bg-neutral-100',
 }
 const SIZE: Record<Size, string> = {
-  sm: 'h-8 px-3 text-caption',
-  md: 'h-10 px-4 text-body-md font-semibold',
+  sm: 'h-11 px-3 text-caption md:h-8',
+  md: 'h-11 px-4 text-body-md font-semibold md:h-10',
   lg: 'h-12 px-6 text-body-lg font-semibold',
 }
 
@@ -264,7 +265,8 @@ export function Modal({ open, onClose, title, size = 'md', tone = 'neutral', chi
   const ref = useOverlay(open, onClose)
   const titleId = useId()
   if (!open) return null
-  return (
+  // Portal ra body: modal nằm trong thẻ có stacking context riêng sẽ bị thẻ kế bên vẽ đè.
+  return createPortal(
     <div className="fixed inset-0 z-[1000] flex items-end justify-center md:items-center md:p-6">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden />
       <div
@@ -288,9 +290,10 @@ export function Modal({ open, onClose, title, size = 'md', tone = 'neutral', chi
           </IconButton>
         </header>
         <div className="flex-1 overflow-y-auto p-4 md:p-8">{children}</div>
-        {footer && <footer className="flex flex-col-reverse gap-3 border-t border-neutral-200 p-4 md:flex-row md:justify-end md:px-8">{footer}</footer>}
+        {footer && <footer className="flex flex-col-reverse gap-3 border-t border-neutral-200 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:flex-row md:justify-end md:px-8 md:pb-4">{footer}</footer>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -323,8 +326,8 @@ export function Drawer({ open, onClose, title, side = 'right', children, footer,
             <X className="size-5" />
           </IconButton>
         </header>
-        <div className="flex-1 overflow-y-auto p-4 md:p-8">{children}</div>
-        {footer && <footer className="border-t border-neutral-200 p-4 md:px-8">{footer}</footer>}
+        <div className={cn('flex-1 overflow-y-auto p-4 md:p-8', side === 'bottom' && !footer && 'pb-[calc(1rem+env(safe-area-inset-bottom))]')}>{children}</div>
+        {footer && <footer className={cn('border-t border-neutral-200 p-4 md:px-8', side === 'bottom' && 'pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-4')}>{footer}</footer>}
       </aside>
     </div>
   )
@@ -359,17 +362,17 @@ const TOAST_STYLE: Record<ToastType, { border: string; icon: ReactNode }> = {
 export function Toaster() {
   const items = useToasts((s) => s.items)
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-24 z-[1200] flex flex-col gap-2 md:inset-x-auto md:right-6 md:bottom-6 md:w-[360px]">
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-[1200] flex flex-col gap-2 md:inset-x-auto md:right-6 md:bottom-6 md:w-[360px]">
       {items.map((t) => (
         <div key={t.id} className={cn('pointer-events-auto flex items-center gap-3 rounded-md border border-l-4 border-neutral-200 bg-white p-3 shadow-lg', TOAST_STYLE[t.type].border)}>
           {TOAST_STYLE[t.type].icon}
-          <p className="flex-1 text-body-md text-neutral-900">{t.message}</p>
+          <p className="min-w-0 flex-1 break-words text-body-md text-neutral-900">{t.message}</p>
           {t.action && (
-            <button type="button" className="text-body-md font-semibold text-primary-500 underline" onClick={t.action.onClick}>
+            <button type="button" className="inline-flex min-h-11 items-center text-body-md font-semibold text-primary-500 underline" onClick={t.action.onClick}>
               {t.action.label}
             </button>
           )}
-          <IconButton label="Đóng thông báo" className="size-8" onClick={() => dismissToast(t.id)}>
+          <IconButton label="Đóng thông báo" className="size-11 md:size-9" onClick={() => dismissToast(t.id)}>
             <X className="size-4" />
           </IconButton>
         </div>
@@ -559,9 +562,9 @@ export function Pagination({ page, pageCount, onChange, summary }: { page: numbe
 
 export function Breadcrumb({ items }: { items: string[] }) {
   return (
-    <nav aria-label="Breadcrumb" className="mb-4 text-body-md text-neutral-700">
+    <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-y-1 break-words text-body-md text-neutral-700">
       {items.map((it, i) => (
-        <span key={it}>
+        <span key={it} className="min-w-0 break-words">
           {i > 0 && <span className="mx-2 text-neutral-500" aria-hidden>›</span>}
           <span className={i === items.length - 1 ? 'font-semibold text-neutral-900' : undefined}>{it}</span>
         </span>

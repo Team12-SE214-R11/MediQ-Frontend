@@ -256,7 +256,7 @@ function ApplyFormInner({
           </Card>
         </aside>
       </div>
-      <div className="fixed inset-x-0 bottom-0 z-[100] flex gap-3 border-t border-neutral-200 bg-white p-3 md:static md:mt-6 md:justify-end md:border-0 md:bg-transparent md:p-0">
+      <div className="fixed inset-x-0 bottom-0 z-[100] flex gap-3 border-t border-neutral-200 bg-white p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:static md:mt-6 md:justify-end md:border-0 md:bg-transparent md:p-0">
         <Button variant="outline" className="hidden md:inline-flex" onClick={() => navigate(-1)}>
           Huỷ bỏ
         </Button>

@@ -94,6 +94,8 @@ async function harness(transport) {
     'react-router': { Link: 'Link', useNavigate: () => () => {} },
     'remark-gfm': { default: () => {} },
     '../features/posts/revision-diff': { diffImagesById() {}, diffLines() {} },
+    '../features/reports/ReportModal': { ReportModal: 'ReportModal' },
+    '../features/reports/report-utils': { normalizeReportTargetType: (value) => String(value).toUpperCase() },
     '../hooks/useArticles': { useDeleteArticle() {} },
     '../hooks/useQuestions': { useDeleteQuestion() {} },
     '../hooks/useSearch': { useDebouncedValue: (value) => value },

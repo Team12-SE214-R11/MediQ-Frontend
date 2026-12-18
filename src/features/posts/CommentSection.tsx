@@ -1,5 +1,6 @@
 import { Flag, ImagePlus, MessageSquare, MoreHorizontal, Pencil, Pin, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router'
 import { type CommentDto, HttpApiError, type ImageInfo, type ReplyDto } from '../../api/client'
 import {
   AdminRemoveButton,
@@ -7,11 +8,11 @@ import {
   ImageGrid,
   ImageUploader,
   Markdown,
-  ReportButton,
   RevisionButton,
   VoteControl,
 } from '../../components/domain'
 import { Button, ErrorBanner, IconButton, Modal, SkeletonList, Textarea, toast } from '../../components/ui'
+import { ReportModal } from '../reports/ReportModal'
 import {
   useCreateComment,
   useDeleteComment,
@@ -141,6 +142,23 @@ function CommentNode({
   const [menu, setMenu] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!menu) return
+    const closeOutside = (e: MouseEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(false)
+    }
+    const closeEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(false)
+    }
+    document.addEventListener('mousedown', closeOutside)
+    document.addEventListener('keydown', closeEsc)
+    return () => {
+      document.removeEventListener('mousedown', closeOutside)
+      document.removeEventListener('keydown', closeEsc)
+    }
+  }, [menu])
 
   const repliesQuery = useInfiniteCommentReplies(comment.id, expanded)
   const updateComment = useUpdateComment(rootType, rootId, comment.parentCommentId)
@@ -194,40 +212,49 @@ function CommentNode({
 
   return (
     // Thụt lề tối đa 3 cấp; cấp sâu hơn giữ lề và hiện @mention (WF-SOC-02).
-    <li className={cn(level > 0 && level <= 3 && 'ml-4 border-l-2 pl-3 md:ml-6 md:pl-4', level > 0 && level <= 3 && (doctor ? 'border-teal-500' : 'border-neutral-300'))}>
-      <div className={cn('rounded-lg border p-3 md:p-4', doctor ? 'border-teal-500 border-l-4 border-l-teal-600 bg-teal-50' : 'border-neutral-200 bg-white')}>
+    <li
+      id={`comment-${comment.id}`}
+      className={cn(
+        'min-w-0 scroll-mt-20',
+        level > 0 && level <= 3 && 'ml-3 border-l-2 pl-2.5 md:ml-6 md:pl-4',
+        level > 0 && level <= 3 && (doctor ? 'border-teal-500' : 'border-neutral-300'),
+      )}
+    >
+      <div className={cn('min-w-0 rounded-lg border p-3 md:p-4', doctor ? 'border-teal-500 border-l-4 border-l-teal-600 bg-teal-50' : 'border-neutral-200 bg-white')}>
         {doctor && level === 0 && (
           <p className="mb-3 flex items-center gap-2 text-caption font-semibold text-teal-800">
             <Pin className="size-4" aria-hidden />Phản hồi chuyên môn từ Bác sĩ
           </p>
         )}
         <div className="flex items-start justify-between gap-2">
-          <AuthorLine author={comment.author} date={comment.createdAt} edited={comment.edited} size={40} />
+          <div className="min-w-0 flex-1">
+            <AuthorLine author={comment.author} date={comment.createdAt} edited={comment.edited} size={40} />
+          </div>
           {canInteract && (
-            <div className="relative">
-              <IconButton label="Tuỳ chọn bình luận" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
+            <div ref={menuRef} className="relative shrink-0">
+              <IconButton label="Tuỳ chọn bình luận" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
                 <MoreHorizontal className="size-5" />
               </IconButton>
               {menu && (
-                <ul className="absolute right-0 z-[500] w-48 rounded-md border border-neutral-200 bg-white py-1 shadow-md" onClick={() => setMenu(false)}>
+                <ul role="menu" className="absolute right-0 z-[500] w-48 rounded-md border border-neutral-200 bg-white py-1 shadow-md" onClick={() => setMenu(false)}>
                   {mine && (
-                    <li>
-                      <button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md hover:bg-neutral-100" onClick={openEdit}>
+                    <li role="none">
+                      <button type="button" role="menuitem" className="flex h-11 w-full items-center gap-2 px-3 text-body-md hover:bg-neutral-100" onClick={openEdit}>
                         <Pencil className="size-4" />Chỉnh sửa
                       </button>
                     </li>
                   )}
                   {mine && (
-                    <li>
-                      <button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md text-danger-700 hover:bg-neutral-100" onClick={() => setConfirmDel(true)}>
+                    <li role="none">
+                      <button type="button" role="menuitem" className="flex h-11 w-full items-center gap-2 px-3 text-body-md text-danger-700 hover:bg-neutral-100" onClick={() => setConfirmDel(true)}>
                         <Trash2 className="size-4" />Xoá
                       </button>
                     </li>
                   )}
-                  {!mine && (
-                    <li>
-                      <button type="button" className="flex h-11 w-full items-center gap-2 px-3 text-body-md hover:bg-neutral-100" onClick={() => setReporting(true)}>
-                        <Flag className="size-4" />Báo cáo
+                  {!mine && me?.role !== 'ADMIN' && (
+                    <li role="none">
+                      <button type="button" role="menuitem" className="flex h-11 w-full items-center gap-2 px-3 text-body-md hover:bg-neutral-100" onClick={() => setReporting(true)}>
+                        <Flag className="size-4 text-danger-700" />Báo cáo
                       </button>
                     </li>
                   )}
@@ -303,7 +330,8 @@ function CommentNode({
           <AdminRemoveButton targetType="comment" targetId={comment.id} />
         </div>
 
-        <ReportButton targetType="comment" targetId={comment.id} noTrigger controlledOpen={reporting} onControlledClose={() => setReporting(false)} />
+        {/* Tách ReportModal khỏi dropdown menu để không bị unmount khi đóng menu. */}
+        <ReportModal open={reporting} onClose={() => setReporting(false)} targetType="COMMENT" targetId={comment.id} />
 
         <Modal
           open={confirmDel}
@@ -408,8 +436,15 @@ export function CommentSection({
   totalCount: number
 }) {
   const me = useAuthStore(selectActiveUser)
+  const { hash } = useLocation()
   const commentsQuery = useInfiniteRootComments(rootType, rootId)
   const roots = dedupeById(commentsQuery.data?.pages.flatMap((p) => p.items) ?? [])
+
+  useEffect(() => {
+    if (!hash.startsWith('#comment-')) return
+    const target = document.getElementById(hash.slice(1))
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [hash, roots.length])
 
   return (
     <section aria-labelledby="discussion-title" className="mt-8">

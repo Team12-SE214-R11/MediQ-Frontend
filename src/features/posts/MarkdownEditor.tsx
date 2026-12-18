@@ -137,7 +137,7 @@ export function MarkdownEditor({
                 aria-selected={mode === 'write'}
                 onClick={() => setMode('write')}
                 className={cn(
-                  'touch-target inline-flex h-9 items-center gap-1.5 rounded-sm px-3 text-body-md font-semibold transition-colors duration-150',
+                  'touch-target inline-flex h-11 items-center gap-1.5 rounded-sm px-3 text-body-md font-semibold transition-colors duration-150 md:h-9',
                   mode === 'write' ? 'bg-white text-primary-700 shadow-sm' : 'text-neutral-700 hover:text-neutral-900',
                 )}
               >
@@ -150,7 +150,7 @@ export function MarkdownEditor({
                 aria-selected={mode === 'preview'}
                 onClick={() => setMode('preview')}
                 className={cn(
-                  'touch-target inline-flex h-9 items-center gap-1.5 rounded-sm px-3 text-body-md font-semibold transition-colors duration-150',
+                  'touch-target inline-flex h-11 items-center gap-1.5 rounded-sm px-3 text-body-md font-semibold transition-colors duration-150 md:h-9',
                   mode === 'preview' ? 'bg-white text-primary-700 shadow-sm' : 'text-neutral-700 hover:text-neutral-900',
                 )}
               >
@@ -171,7 +171,7 @@ export function MarkdownEditor({
                   key={action}
                   label={itemLabel}
                   disabled={disabled}
-                  className="size-9 md:size-10"
+                  className="size-11 md:size-10"
                   onClick={() => handleFormat(action)}
                 >
                   <Icon className="size-[18px]" aria-hidden />

@@ -82,7 +82,7 @@ function TagRail({ basePath = '/' }: { basePath?: '/' | '/articles' }) {
           ))}
         </ul>
       )}
-      <Link to="/tags" className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline">
+      <Link to="/tags" className="mt-2 inline-flex min-h-11 items-center text-body-md font-semibold text-primary-500 underline">
         Xem tất cả chủ đề
       </Link>
     </Card>

@@ -29,12 +29,18 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'rea
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { DoctorBadge } from './components/domain'
 import { Footer } from './components/footer'
-import { Avatar, Button, Drawer, IconButton, Modal } from './components/ui'
+import { Avatar, Button, Drawer, ErrorBanner, IconButton, Modal, SkeletonList } from './components/ui'
 import { NotificationItem } from './features/notifications/NotificationItem'
 import { useDashboard } from './hooks/use-admin'
+import { formatUnreadBadge } from './features/notifications/notification-utils'
+import {
+  useMarkAllNotificationsRead,
+  useNotificationDropdown,
+  useUnreadNotificationCount,
+} from './hooks/useNotifications'
 import { cn } from './lib/utils'
 import { safeLoginRedirect } from './lib/auth-redirect'
-import { api, unreadCount, useCurrentUser, useDb, useStore } from './mock/store'
+import { api, useCurrentUser, useDb, useStore } from './mock/store'
 import { apiClient } from './lib/api-client'
 import { useAuthStore } from './store/auth'
 import { clearRemoteSession } from './mock/store'
@@ -155,7 +161,9 @@ export function BrowseLayout({ children, rail }: { children: ReactNode; rail?: R
 function SearchBox({ className, autoFocus }: { className?: string; autoFocus?: boolean }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const [q, setQ] = useState(params.get('q') ?? '')
+  const paramQ = params.get('q') ?? ''
+  const [draft, setDraft] = useState<{ base: string; value: string } | null>(null)
+  const q = draft && draft.base === paramQ ? draft.value : paramQ
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (q.trim()) navigate(`/search?q=${encodeURIComponent(q.trim())}`)
@@ -163,43 +171,100 @@ function SearchBox({ className, autoFocus }: { className?: string; autoFocus?: b
   return (
     <form role="search" onSubmit={submit} className={cn('relative', className)}>
       <Search className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-neutral-500" aria-hidden />
-      <input value={q} onChange={(e) => setQ(e.target.value)} autoFocus={autoFocus} type="search" aria-label="Tìm thông tin sức khoẻ" placeholder="Tìm câu hỏi, bài viết, bác sĩ…"
+      <input value={q} onChange={(e) => setDraft({ base: paramQ, value: e.target.value })} autoFocus={autoFocus} type="search" aria-label="Tìm thông tin sức khoẻ" placeholder="Tìm câu hỏi, bài viết, bác sĩ…"
         className="h-11 w-full rounded-md border border-neutral-500 bg-white pr-3 pl-10 text-body-lg placeholder:text-neutral-500 focus:border-primary-500 focus:ring-3 focus:ring-primary-500/15 focus:outline-none md:text-body-md" />
     </form>
   )
 }
 
 function BellButton({ popover }: { popover: boolean }) {
-  const db = useDb()
-  const me = useCurrentUser()
   const navigate = useNavigate()
-  const count = unreadCount(db, me)
+  const unreadQuery = useUnreadNotificationCount()
+  const count = unreadQuery.data?.unreadCount ?? 0
+  const badge = formatUnreadBadge(count)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
+  const dropdownQuery = useNotificationDropdown(popover && open)
+  const markAllRead = useMarkAllNotificationsRead()
+
   useEffect(() => {
     if (!open) return
-    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
+    const closeOutside = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    const closeEsc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', closeOutside)
+    document.addEventListener('keydown', closeEsc)
+    return () => {
+      document.removeEventListener('mousedown', closeOutside)
+      document.removeEventListener('keydown', closeEsc)
+    }
   }, [open])
-  const items = db.notifications.filter((n) => n.accountId === me?.id).slice(0, 5)
+
+  const items = dropdownQuery.data?.items.slice(0, 5) ?? []
+
   return (
     <div className="relative" ref={ref}>
-      <IconButton label={`Thông báo${count ? `, ${count} chưa đọc` : ''}`} aria-expanded={popover ? open : undefined} onClick={() => (popover ? setOpen((o) => !o) : navigate('/notifications'))}>
+      <IconButton
+        label={`Thông báo${count ? `, ${count} chưa đọc` : ''}`}
+        aria-expanded={popover ? open : undefined}
+        aria-haspopup={popover ? 'dialog' : undefined}
+        onClick={() => (popover ? setOpen((o) => !o) : navigate('/notifications'))}
+      >
         <Bell className="size-6" />
-        {count > 0 && <span aria-hidden className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-600 px-1 text-micro text-white">{count > 9 ? '9+' : count}</span>}
+        {badge && (
+          <span
+            aria-hidden
+            className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger-600 px-1 text-micro text-white"
+          >
+            {badge}
+          </span>
+        )}
       </IconButton>
       {popover && open && (
-        <div className="absolute right-0 z-[500] mt-2 w-[400px] overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-md">
-          <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
+        <div
+          role="dialog"
+          aria-label="Thông báo gần đây"
+          className="absolute right-0 z-[500] mt-2 w-[400px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-md"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-4 py-2">
             <p className="text-body-md font-semibold">Thông báo ({count} chưa đọc)</p>
-            <button type="button" className="text-body-md font-semibold text-primary-500 underline disabled:text-neutral-500 disabled:no-underline" disabled={count === 0} onClick={() => api.markAllRead()}>Đánh dấu tất cả</button>
+            <button
+              type="button"
+              className="inline-flex min-h-11 items-center text-body-md font-semibold text-primary-500 underline disabled:text-neutral-500 disabled:no-underline"
+              disabled={count === 0 || markAllRead.isPending}
+              onClick={() => markAllRead.mutate()}
+            >
+              {markAllRead.isPending ? 'Đang xử lý…' : 'Đánh dấu tất cả'}
+            </button>
           </div>
-          <ul className="max-h-[380px] divide-y divide-neutral-200 overflow-y-auto">
-            {items.length === 0 && <li className="p-6 text-center text-body-md text-neutral-700">Bạn chưa có thông báo nào.</li>}
-            {items.map((n) => <NotificationItem key={n.id} n={n} onNavigate={() => setOpen(false)} />)}
-          </ul>
-          <Link to="/notifications" onClick={() => setOpen(false)} className="block border-t border-neutral-200 py-3 text-center text-body-md font-semibold text-primary-500 underline">Xem tất cả thông báo</Link>
+          <div className="max-h-[380px] overflow-y-auto">
+            {dropdownQuery.isLoading ? (
+              <div className="p-3">
+                <SkeletonList count={2} />
+              </div>
+            ) : dropdownQuery.isError ? (
+              <div className="p-3">
+                <ErrorBanner
+                  message={dropdownQuery.error.message || 'Không tải được thông báo.'}
+                  onRetry={() => void dropdownQuery.refetch()}
+                />
+              </div>
+            ) : items.length === 0 ? (
+              <p className="p-6 text-center text-body-md text-neutral-700">Bạn chưa có thông báo nào.</p>
+            ) : (
+              <ul className="divide-y divide-neutral-200">
+                {items.map((n) => (
+                  <NotificationItem key={n.id} n={n} onNavigate={() => setOpen(false)} />
+                ))}
+              </ul>
+            )}
+          </div>
+          <Link
+            to="/notifications"
+            onClick={() => setOpen(false)}
+            className="flex min-h-11 items-center justify-center border-t border-neutral-200 px-4 text-body-md font-semibold text-primary-500 underline hover:bg-neutral-50"
+          >
+            Xem tất cả thông báo
+          </Link>
         </div>
       )}
     </div>
@@ -245,7 +310,7 @@ function UserMenu() {
   }, [open])
   return (
     <div className="relative" ref={ref}>
-      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label="Menu tài khoản" onClick={() => setOpen((o) => !o)} className="flex h-11 items-center gap-1 rounded-md px-1 hover:bg-neutral-100">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label="Menu tài khoản" onClick={() => setOpen((o) => !o)} className="flex h-11 min-w-11 items-center gap-1 rounded-md px-1 hover:bg-neutral-100">
         <Avatar name={me.displayName} src={me.avatar} size={36} ring={me.role === 'VERIFIED_DOCTOR'} />
         <ChevronDown className="size-4 text-neutral-700" aria-hidden />
       </button>
@@ -266,7 +331,7 @@ function BottomNav() {
   const me = useCurrentUser()!
   const navigate = useNavigate()
   const [sheet, setSheet] = useState(false)
-  const item = ({ isActive }: { isActive: boolean }) => cn('flex h-14 flex-1 flex-col items-center justify-center gap-1 border-t-2 text-caption', isActive ? 'border-primary-700 text-primary-700' : 'border-transparent text-neutral-500')
+  const item = ({ isActive }: { isActive: boolean }) => cn('flex h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 border-t-2 text-caption whitespace-nowrap', isActive ? 'border-primary-700 text-primary-700' : 'border-transparent text-neutral-500')
   const create = () => (me.role === 'VERIFIED_DOCTOR' ? setSheet(true) : navigate('/questions/new'))
   return (
     <>
@@ -296,6 +361,8 @@ export function AppLayout() {
   const { pathname } = useLocation()
   const [drawer, setDrawer] = useState(false)
   const navigate = useNavigate()
+  const unreadQuery = useUnreadNotificationCount()
+  const unreadBadge = formatUnreadBadge(unreadQuery.data?.unreadCount ?? 0)
   if (!me) return <Outlet />
   const admin = me.role === 'ADMIN'
   // Màn form có thanh hành động dính đáy riêng nên ẩn BottomNav (Mobile-Responsive-Specs mục IV.2).
@@ -305,12 +372,12 @@ export function AppLayout() {
   return (
     <div className="flex min-h-dvh flex-col bg-neutral-50">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[1300] focus:rounded-md focus:bg-white focus:p-3">Bỏ qua đến nội dung chính</a>
-      {/* Desktop: GlobalHeader 64px */}
+      {/* Desktop & Tablet: GlobalHeader 64px */}
       <header className="sticky top-0 z-[100] hidden h-16 border-b border-neutral-200 bg-white shadow-sm md:block">
-        <div className="mx-auto flex h-full max-w-[1440px] items-center gap-4 px-8 2xl:px-20">
+        <div className="mx-auto flex h-full max-w-[1440px] items-center gap-2 px-4 lg:gap-4 lg:px-8 2xl:px-20">
           {/* 768–1023px: SideNav chưa hiện (từ 1024px) và thanh trên mobile đã ẩn, nên cần hamburger mở Drawer menu. */}
           {!admin && <IconButton label="Mở menu" className="-ml-2 lg:hidden" onClick={() => setDrawer(true)}><Menu className="size-6" /></IconButton>}
-          <Link to={admin ? '/admin' : '/'} aria-label="MediQ — Trang chủ" className="mr-4"><Logo /></Link>
+          <Link to={admin ? '/admin' : '/'} aria-label="MediQ — Trang chủ" className="mr-1 shrink-0 lg:mr-4"><Logo /></Link>
           {admin ? (
             <>
               <span className="flex-1 text-body-md text-neutral-700">Chế độ chỉ đọc dành cho kiểm duyệt</span>
@@ -318,7 +385,7 @@ export function AppLayout() {
             </>
           ) : (
             <>
-              <SearchBox className="w-[420px] max-w-full min-w-0 flex-1 lg:flex-none" />
+              <SearchBox className="min-w-0 flex-1 lg:w-[420px] lg:flex-none" />
               <span className="hidden flex-1 lg:block" />
               <Button icon={<Plus className="size-4" />} onClick={() => navigate('/questions/new')}>Đặt câu hỏi</Button>
               {me.role === 'VERIFIED_DOCTOR' && <Button variant="secondary" icon={<PenLine className="size-4" />} onClick={() => navigate('/articles/new')}>Viết bài</Button>}
@@ -333,12 +400,12 @@ export function AppLayout() {
         {topLevel && !admin
           ? <IconButton label="Mở menu" onClick={() => setDrawer(true)}><Menu className="size-6" /></IconButton>
           : <IconButton label="Quay lại" onClick={() => navigate(-1)}><ArrowLeft className="size-6" /></IconButton>}
-        <Link to={admin ? '/admin' : '/'} className="flex-1" aria-label="MediQ"><Logo /></Link>
+        <Link to={admin ? '/admin' : '/'} className="min-w-0 flex-1" aria-label="MediQ"><Logo /></Link>
         {!admin && <IconButton label="Tìm kiếm" onClick={() => navigate('/search')}><Search className="size-6" /></IconButton>}
         {!admin && <BellButton popover={false} />}
       </header>
 
-      <main id="main" className={cn('mx-auto w-full max-w-[1440px] flex-1 px-4 pt-6 md:px-8 md:pt-12 2xl:px-20', hideBottomNav ? 'pb-16' : 'pb-28 md:pb-16')}>
+      <main id="main" className={cn('mx-auto w-full max-w-[1440px] flex-1 px-4 pt-6 md:px-8 md:pt-12 2xl:px-20', hideBottomNav ? 'pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-16' : 'pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-16')}>
         <Outlet />
       </main>
 
@@ -356,8 +423,20 @@ export function AppLayout() {
           </div>
           <ul onClick={() => setDrawer(false)} className="border-b border-neutral-200">
             {NAV.slice(0, 3).map(({ to, label, icon: Icon }) => (
-              <li key={to}><Link to={to} className="flex h-12 items-center gap-3 px-4 text-body-md"><Icon className="size-5" />{label}</Link></li>
+              <li key={to}><Link to={to} className="flex h-12 items-center gap-3 px-4 text-body-md text-neutral-900 hover:bg-neutral-100"><Icon className="size-5" />{label}</Link></li>
             ))}
+            <li>
+              <Link to="/notifications" className="flex h-12 items-center justify-between gap-3 px-4 text-body-md text-neutral-900 hover:bg-neutral-100">
+                <span className="flex items-center gap-3"><Bell className="size-5" />Thông báo</span>
+                {unreadBadge && <span className="rounded-full bg-danger-600 px-2 py-0.5 text-caption font-semibold text-white">{unreadBadge}</span>}
+              </Link>
+            </li>
+          </ul>
+          <ul onClick={() => setDrawer(false)} className="border-b border-neutral-200">
+            <li><Link to="/questions/new" className="flex h-12 items-center gap-3 px-4 text-body-md font-semibold text-primary-700 hover:bg-neutral-100"><Plus className="size-5" />Đặt câu hỏi</Link></li>
+            {me.role === 'VERIFIED_DOCTOR' && (
+              <li><Link to="/articles/new" className="flex h-12 items-center gap-3 px-4 text-body-md font-semibold text-teal-700 hover:bg-neutral-100"><PenLine className="size-5" />Viết bài chuyên môn</Link></li>
+            )}
           </ul>
           <UserMenuItems onPick={() => setDrawer(false)} />
         </div>
