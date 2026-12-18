@@ -47,7 +47,8 @@ import { useDebouncedValue } from '../hooks/useSearch'
 import { computeNextVote, useRevisions, useToggleBookmark, useVoteArticle, useVoteComment } from '../hooks/useSocialInteractions'
 import { useTags } from '../hooks/useTags'
 import { useBookmarkStatus } from '../hooks/use-bookmarks'
-import { useAuthStore } from '../store/auth'
+import { selectActiveUser, useAuthStore } from '../store/auth'
+import { RemovalModal } from '../pages/admin/RemovalModal'
 import { apiClient } from '../lib/api-client'
 import { mapImageUploadError, useUploadImage } from '../hooks/useUploadImage'
 import { LIMITS, cn, excerpt, formatDateTime, maskLicense, readingMinutes, timeAgo, uid } from '../lib/utils'
@@ -56,7 +57,6 @@ import {
   accountById,
   activeComments,
   api,
-  call,
   displayNameOf,
   doctorProfileOf,
   hasDoctorAnswer,
@@ -77,10 +77,8 @@ import {
   Modal,
   Pagination,
   SkeletonList,
-  Textarea,
   type Tone,
   toast,
-  useAction,
 } from './ui'
 
 const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|webp|gif|svg\+xml)(?:;charset=[^;,]+)?(?:;base64|,)/i
@@ -250,6 +248,7 @@ export function TagChip({
   to?: string
 }) {
   const db = useDb()
+  const viewer = useAuthStore(selectActiveUser)
   const tagsQuery = useTags({ page: 1, size: LIMITS.pageSize }, !tagProp && Boolean(tagId))
   const resolved =
     tagProp ??
@@ -273,7 +272,7 @@ export function TagChip({
       )}
     </span>
   )
-  return asLink && !onRemove ? <Link to={to ?? `/tags?tag=${resolved.id}`}>{body}</Link> : body
+  return asLink && !onRemove && viewer && viewer.role !== 'ADMIN' ? <Link to={to ?? `/tags?tag=${resolved.id}`}>{body}</Link> : body
 }
 
 export function TagPicker({
@@ -398,11 +397,12 @@ export function VoteControl({
 }) {
   const db = useDb()
   const me = useCurrentUser()
+  const viewer = useAuthStore(selectActiveUser)
   const voteArticle = useVoteArticle(targetId)
   const voteComment = useVoteComment()
   const [optimistic, setOptimistic] = useState<{ score: number; myVote: VoteState } | null>(null)
 
-  const disabled = !me || me.role === 'ADMIN'
+  const disabled = !viewer || viewer.role === 'ADMIN'
   const isApiMode = myVoteProp !== undefined
 
   const activeScore = isApiMode ? (optimistic?.score ?? scoreProp ?? 0) : scoreOf(db, targetType, targetId).score
@@ -521,11 +521,10 @@ function ApiBookmarkButton({ postId, targetType, initialBookmarked, compact }: {
   initialBookmarked?: boolean
   compact?: boolean
 }) {
-  const viewer = useAuthStore((state) => state.currentUser)
-  const authenticated = useAuthStore((state) => state.isAuthenticated)
+  const viewer = useAuthStore(selectActiveUser)
   const toggleBookmark = useToggleBookmark()
   const { bookmarked: saved, pending } = useBookmarkStatus(targetType, postId, initialBookmarked)
-  if (!authenticated || !viewer || viewer.status !== 'ACTIVE' || viewer.role === 'ADMIN') return null
+  if (!viewer || viewer.role === 'ADMIN') return null
   return <BookmarkControl saved={saved} compact={compact} pending={pending} onToggle={() => {
     toggleBookmark.mutate({ targetType, targetId: postId, bookmarked: !saved })
   }} />
@@ -1316,17 +1315,18 @@ export function RevisionButton({
   label?: string
   diff?: boolean
 }) {
-  const me = useCurrentUser()
+  const me = useAuthStore(selectActiveUser)
   const [open, setOpen] = useState(false)
   const [page, setPage] = useState(1)
   const [version, setVersion] = useState<number | null>(null)
   const [mode, setMode] = useState<'view' | 'compare'>('view')
   const [fromV, setFromV] = useState<number | null>(null)
   const [toV, setToV] = useState<number | null>(null)
-  const revisionsQuery = useRevisions(targetType, targetId, page, open && me?.role !== 'ADMIN')
+  const canView = !!me && me.role !== 'ADMIN'
+  const revisionsQuery = useRevisions(targetType, targetId, page, open && canView)
 
   // BR-03: Admin không có quyền xem lịch sử chỉnh sửa trong hợp đồng API-SOC-17.
-  if (me?.role === 'ADMIN') return null
+  if (!canView) return null
   const knownCount = revisionCount ?? (edited ? 2 : 1)
   if (!edited && knownCount < 2) return null
 
@@ -1484,29 +1484,14 @@ export function RevisionButton({
 
 // ---------- Admin: xoá nội dung ngay trên trang chi tiết (BR-03) ----------
 export function AdminRemoveButton({ targetType, targetId, onDone }: { targetType: 'question' | 'article' | 'comment'; targetId: string; onDone?: () => void }) {
-  const me = useCurrentUser()
+  const me = useAuthStore(selectActiveUser)
   const [open, setOpen] = useState(false)
-  const [reason, setReason] = useState('')
-  const { run, loading, error } = useAction()
   if (me?.role !== 'ADMIN') return null
-  const submit = async () => {
-    const ok = await run(() => call(() => { api.removeContent(targetType, targetId, reason); return true }), { silent: true })
-    if (ok) {
-      toast.success('Đã gỡ nội dung và ghi Audit Log')
-      setOpen(false)
-      onDone?.()
-    }
-  }
-  return (
-    <>
-      <Button variant="danger" size="sm" icon={<Trash2 className="size-4" />} onClick={() => setOpen(true)}>Xoá nội dung</Button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Xác nhận gỡ nội dung vi phạm" tone="danger"
-        footer={<><Button variant="outline" onClick={() => setOpen(false)}>Huỷ</Button><Button variant="danger" loading={loading} onClick={submit}>Xác nhận gỡ vĩnh viễn</Button></>}>
-        <p className="text-body-md text-neutral-700">Nội dung và toàn bộ bình luận con sẽ bị xoá, không thể khôi phục.</p>
-        <div className="mt-4"><Textarea label="Lý do kiểm duyệt (ghi vào Audit Log)" required value={reason} onChange={(e) => setReason(e.target.value)} max={LIMITS.reason} error={error?.message} /></div>
-      </Modal>
-    </>
-  )
+  const contentType = targetType === 'comment' ? 'COMMENT' : targetType === 'article' ? 'ARTICLE' : 'QUESTION'
+  return <>
+    <Button variant="danger" size="sm" icon={<Trash2 className="size-4" />} onClick={() => setOpen(true)}>Xoá nội dung</Button>
+    {open && <RemovalModal contentType={contentType} contentId={targetId} onClose={() => setOpen(false)} onDone={onDone} />}
+  </>
 }
 
 /** Thanh hành động của chính chủ nội dung: sửa / xoá. */
@@ -1519,12 +1504,12 @@ export function OwnerActions({
   kind: PostKind
   authorId: string
 }) {
-  const me = useCurrentUser()
+  const me = useAuthStore(selectActiveUser)
   const navigate = useNavigate()
   const deleteQuestion = useDeleteQuestion()
   const deleteArticle = useDeleteArticle()
   const [confirmOpen, setConfirmOpen] = useState(false)
-  if (me?.id !== authorId) return null
+  if (me?.id !== authorId || me.role === 'ADMIN') return null
   if (kind === 'article' && me.role !== 'VERIFIED_DOCTOR') return null
 
   const base = kind === 'question' ? '/questions' : '/articles'

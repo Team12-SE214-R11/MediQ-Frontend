@@ -23,7 +23,8 @@ import {
 } from '../../hooks/useSocialInteractions'
 import { dedupeById } from '../../hooks/useTags'
 import { LIMITS, cn } from '../../lib/utils'
-import { DELETED_NAME, useCurrentUser } from '../../mock/store'
+import { DELETED_NAME } from '../../mock/store'
+import { selectActiveUser, useAuthStore } from '../../store/auth'
 
 type AnyComment = CommentDto | ReplyDto
 
@@ -128,7 +129,7 @@ function CommentNode({
   parentAuthorName?: string
   level: number
 }) {
-  const me = useCurrentUser()
+  const me = useAuthStore(selectActiveUser)
   const doctor = comment.author.verifiedDoctor === true && comment.author.displayName !== DELETED_NAME
   const [expanded, setExpanded] = useState(level < 2 && comment.replyCount > 0)
   const [replying, setReplying] = useState(false)
@@ -229,7 +230,7 @@ function CommentNode({
           <div className="min-w-0 flex-1">
             <AuthorLine author={comment.author} date={comment.createdAt} edited={comment.edited} size={40} />
           </div>
-          {(mine || canInteract) && (
+          {canInteract && (
             <div ref={menuRef} className="relative shrink-0">
               <IconButton label="Tuỳ chọn bình luận" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
                 <MoreHorizontal className="size-5" />
@@ -434,7 +435,7 @@ export function CommentSection({
   rootId: string
   totalCount: number
 }) {
-  const me = useCurrentUser()
+  const me = useAuthStore(selectActiveUser)
   const { hash } = useLocation()
   const commentsQuery = useInfiniteRootComments(rootType, rootId)
   const roots = dedupeById(commentsQuery.data?.pages.flatMap((p) => p.items) ?? [])

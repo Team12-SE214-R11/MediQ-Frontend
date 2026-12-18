@@ -11,6 +11,7 @@ const source = (file) => readFile(new URL(`../${file}`, import.meta.url), 'utf8'
 const bookmarkSource = stripTypeScriptTypes(await source('src/hooks/use-bookmarks.ts'))
 const socialSource = stripTypeScriptTypes(await source('src/hooks/useSocialInteractions.ts'))
 const adapterSource = stripTypeScriptTypes(await source('src/api/bookmarks.ts'))
+const authSource = stripTypeScriptTypes(await source('src/store/auth.ts'))
 const { code: domainSource } = await transformWithOxc(await source('src/components/domain.tsx'), 'domain.tsx', { jsx: { runtime: 'automatic' } })
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 const names = (list) => Object.fromEntries(list.split(' ').map((name) => [name, name]))
@@ -84,6 +85,7 @@ async function harness(transport) {
     './use-bookmarks': bookmarks,
   })
   const prototype = { id: 'prototype-member', role: 'NORMAL_USER', status: 'ACTIVE' }
+  const auth = await loadModule(authSource, { zustand: { create: () => useAuthStore } })
   const domain = await loadModule(domainSource, {
     react: { useState: (value) => [typeof value === 'function' ? value() : value, () => {}], useRef: (value) => ({ current: value }), useEffect() {} },
     'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }), Fragment: 'Fragment' },
@@ -100,7 +102,8 @@ async function harness(transport) {
     '../hooks/useSocialInteractions': social,
     '../hooks/useTags': { useTags() {} },
     '../hooks/use-bookmarks': bookmarks,
-    '../store/auth': { useAuthStore },
+    '../pages/admin/RemovalModal': { RemovalModal: 'RemovalModal' },
+    '../store/auth': auth,
     '../lib/api-client': { apiClient: {} },
     '../hooks/useUploadImage': { mapImageUploadError() {}, useUploadImage() {} },
     '../lib/utils': {
@@ -126,11 +129,28 @@ async function harness(transport) {
     return result
   }
   return {
-    client, state, requests, notifications, hookCalls, localCalls, bookmarks, render, click, savedMutation,
+    client, state, requests, notifications, hookCalls, localCalls, bookmarks, domain, render, click, savedMutation,
     settle: () => Promise.all(mutations),
     dispose() { observations.forEach((observer) => observer.destroy()); client.clear() },
   }
 }
+
+test('chỉ quản trị viên có phiên hoạt động mới thấy nút gỡ nội dung dù tài khoản mẫu là thành viên', async (t) => {
+  const h = await harness()
+  t.after(h.dispose)
+  const render = () => h.domain.AdminRemoveButton({ targetType: 'article', targetId: 'article-a' })
+  const tag = () => h.domain.TagChip({ tag: { id: 'tag-a', name: 'Tim mạch' } })
+  assert.equal(render(), null)
+  assert.equal(tag().props.to, '/tags?tag=tag-a')
+  h.state.currentUser = { id: 'admin', role: 'ADMIN', status: 'ACTIVE' }
+  assert.ok(render())
+  assert.equal(tag().type, 'span')
+  h.state.isAuthenticated = false
+  assert.equal(render(), null)
+  h.state.isAuthenticated = true
+  h.state.currentUser.status = 'SUSPENDED'
+  assert.equal(render(), null)
+})
 
 test('bỏ lưu từ trang Đã lưu thay đổi nút feed dù prop trong cache vẫn true', async (t) => {
   const h = await harness()

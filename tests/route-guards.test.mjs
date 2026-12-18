@@ -35,6 +35,7 @@ async function renderGuard(name, { user = null, authenticated = !!user, initiali
     './mock/store': { api: {}, useDb: () => ({}), useStore: () => null, clearRemoteSession: () => events.push('clear-remote-session'), useCurrentUser: () => { throw new Error('Guard must not trust the persisted prototype account') } },
     './lib/api-client': { apiClient: { logout: async () => events.push('server-logout') } },
     './store/auth': { useAuthStore: (selector) => selector(state) },
+    './hooks/use-admin': { useDashboard: () => ({ data: null }) },
   }
   const context = createContext({})
   const module = new SourceTextModule(code, { context })
