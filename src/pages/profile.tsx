@@ -57,7 +57,8 @@ export function UserProfilePage() {
         )}
         <h2 className="mt-6 text-h4 font-semibold">Giới thiệu</h2>
         <p className="mt-2 text-body-lg break-words whitespace-pre-line text-neutral-700">{account.bio || 'Chưa có giới thiệu.'}</p>
-        {account.doctorProfileUrl && (
+        {/* Backend hiện luôn trả doctorProfileUrl = null (chưa có DoctorBadgeLookup của module verification), nên cũng dựa vào verifiedDoctor. */}
+        {(account.doctorProfileUrl || doctor) && (
           <Link to={`/doctor/${account.id}`} className="mt-2 inline-flex min-h-11 items-center text-body-md font-semibold text-primary-500 underline">Xem hồ sơ chuyên môn của bác sĩ →</Link>
         )}
         {mine && !doctor && (
