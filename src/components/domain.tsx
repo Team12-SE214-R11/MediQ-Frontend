@@ -790,8 +790,8 @@ interface UploadQueueItem {
   errorMessage?: string
 }
 
-/** Ảnh công khai (/media/content/...) dùng thẳng; URL xem trước ký của ảnh chờ gắn cần Bearer nên tải thành blob (contract 01, mục 1.3). */
-const isPendingPreview = (src: string) => /\/images\/[^/]+\/preview\//.test(src)
+/** Ảnh công khai (/media/content/...) dùng thẳng; URL xem trước ký của ảnh chờ gắn và tệp minh chứng xác minh cần Bearer nên tải thành blob (contract 01, mục 1.3). */
+const isPendingPreview = (src: string) => /\/(images\/[^/]+\/preview|verification-requests\/files)\//.test(src)
 
 function AuthImage({ src, alt, className, style }: { src: string; alt: string; className?: string; style?: React.CSSProperties }) {
   const needsAuth = isPendingPreview(src)
