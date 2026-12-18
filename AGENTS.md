@@ -25,14 +25,13 @@ Decided in `MediQ-Docs/Architecture-And-Database-Design/01-Architecture/ADR-001-
 - **Build Tool**: Vite 8 (`@vitejs/plugin-react`).
 - **Linting**: `oxlint` configured in `.oxlintrc.json` (hooks rules and `only-export-components`).
 - **Deployment**: static files served by a small Nginx container (`nginx.conf`, SPA fallback to `index.html`); the production gateway Nginx in `MediQ-Backend` routes `/` to it and `/api/v1` to the backend.
+- **Routing**: React Router 8 (`src/App.tsx`; guards and layouts in `src/layouts.tsx`).
+- **Server state**: TanStack Query (hooks in `src/hooks/`, polling for notifications). Client state: `zustand` (`src/store/auth.ts`, in memory only).
+- **API client**: `axios` wrapper in `src/lib/api-client.ts` and `src/api/`; types generated from `openapi.yaml` with `pnpm api:types` into `src/api/generated.ts` (contract-first, ADR #21).
+- **UI**: Tailwind CSS 4 with the shared components in `src/components/`.
+- **Tests**: `node:test` with hand-written stubs in `tests/*.test.mjs` (`pnpm test`; CI runs it). No Vitest.
 
-**Planned for Phase 5** (decided in the design docs, not yet in `package.json`; add them when you build the feature that needs them):
-- **Routing**: React Router (route tree with `PublicRoute`, `AuthGuard`, `RoleGuard`).
-- **Server state**: TanStack Query (cache, mutations, polling for notifications every 30–60 s).
-- **API client**: types generated from `openapi.yaml` with `openapi-typescript` (contract-first, ADR #21).
-- **UI**: the Phase 3 Design System (tokens + 15 components). The UI library / styling tool is chosen by the team when coding starts, so follow what the repo already uses.
-
-> **Current state**: the repository is still the Vite starter (`App.tsx`, `main.tsx`, default CSS and assets). Build the structure in `FOLDER_STRUCTURE.md` as features arrive.
+> **Current state**: all screens call the real API; there is no mock data layer. See `FOLDER_STRUCTURE.md` for the layout.
 
 ---
 
@@ -120,7 +119,7 @@ pnpm build        # tsc -b && vite build
 Read further documentation only when relevant to your current subtask:
 - `FOLDER_STRUCTURE.md`: Current and target folder layout.
 - `agent-docs/code_conventions.md`: Typing, component, hook, styling, API-client and accessibility rules.
-- `agent-docs/testing.md`: Testing plan and rules (Vitest is planned, not yet installed).
+- `agent-docs/testing.md`: Testing plan and rules (may lag behind `pnpm test`, which runs `node:test`).
 - `CONTRIBUTING.md`: Setup, branching, commit and PR rules.
 - `MediQ-Backend/ERROR_CODES.md`: Error envelope and codes to handle in the UI.
 - `MediQ-Docs`: wireframes (`06-UX-UI-Design`), Sitemap, Screen Inventory, OpenAPI (`04-API-Specification`).
