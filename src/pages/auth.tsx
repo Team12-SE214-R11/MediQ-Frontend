@@ -3,7 +3,7 @@ import { type ClipboardEvent, type FormEvent, type KeyboardEvent, useEffect, use
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { Button, ErrorBanner, IconButton, InfoBox, TextInput, toast, useAction } from '../components/ui'
 import { LIMITS, cn, maskEmail, passwordChecks } from '../lib/utils'
-import { useStore, clearRemoteSession } from '../mock/store'
+import { useAuthStore } from '../store/auth'
 import { apiClient, fromBase64Url, toBase64Url } from '../lib/api-client'
 import { applySession, loadProfile } from '../app/session'
 import { safeLoginRedirect } from '../lib/auth-redirect'
@@ -208,7 +208,7 @@ export function LoginPage() {
   const finish = async (result: Awaited<ReturnType<typeof apiClient.login>> | undefined) => {
     if (!result) return
     if ('requiresTwoFactor' in result) {
-      useStore.setState({ pending2FA: result.challengeToken })
+      useAuthStore.getState().setPendingTwoFactor(result.challengeToken)
       navigate(`/login/2fa${redirect ? `?redirect=${encodeURIComponent(redirect)}` : ''}`)
       return
     }
@@ -276,7 +276,7 @@ export function LoginPage() {
 export function TwoFactorPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const pending = useStore((state) => state.pending2FA)
+  const pending = useAuthStore((state) => state.pendingTwoFactor)
   const [digits, setDigits] = useState<string[]>(Array(6).fill(''))
   const refs = useRef<Array<HTMLInputElement | null>>([])
   const cd = useCountdown(300)
@@ -331,7 +331,7 @@ export function TwoFactorPage() {
       </div>
       <p className="mt-4 text-caption text-neutral-700">Phiên xác thực còn hiệu lực: <span className="font-semibold tabular-nums">{cd.label}</span></p>
       <div className="mt-6"><Button type="submit" size="lg" full loading={loading} disabled={code.length !== 6 || cd.left === 0}>Xác nhận</Button></div>
-      <p className="mt-6"><Link to="/login" onClick={() => { clearRemoteSession(); useStore.setState({ pending2FA: null }) }} className="text-body-md font-semibold text-primary-500 underline">← Quay lại đăng nhập</Link></p>
+      <p className="mt-6"><Link to="/login" onClick={() => useAuthStore.getState().setPendingTwoFactor(null)} className="text-body-md font-semibold text-primary-500 underline">← Quay lại đăng nhập</Link></p>
     </form>
   )
 }

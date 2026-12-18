@@ -5,7 +5,7 @@ import { ImageGrid, StatusBadge } from '../../components/domain'
 import { Breadcrumb, Button, Card, ErrorBanner, InfoBox, Pagination, SkeletonCard } from '../../components/ui'
 import { useVerificationHistory, useVerificationStatus } from '../../hooks/useDoctorVerification'
 import { LIMITS, cn, formatDate, formatDateTime } from '../../lib/utils'
-import { useCurrentUser } from '../../mock/store'
+import { useCurrentUser } from '../../store/auth'
 
 // ---------- WF-DV-02 ----------
 function Step({ state, label, sub }: { state: 'done' | 'wait' | 'fail' | 'todo'; label: string; sub?: string }) {

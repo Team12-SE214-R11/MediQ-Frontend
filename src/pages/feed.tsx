@@ -10,7 +10,7 @@ import { useDebouncedValue, useGlobalSearch } from '../hooks/useSearch'
 import { dedupeById, useInfiniteTagContents, useTags } from '../hooks/useTags'
 import { BrowseLayout } from '../layouts'
 import { LIMITS, cn } from '../lib/utils'
-import { useCurrentUser } from '../mock/store'
+import { useCurrentUser } from '../store/auth'
 
 function InfiniteScrollSentinel({
   hasMore,
@@ -389,7 +389,7 @@ function SearchResultCard({ item, q }: { item: GlobalSearchItem; q: string }) {
     const isDoctor = item.resultType === 'DOCTOR'
     // Bác sĩ đang hiện hồ sơ cũng nằm trong USERS (verifiedDoctor = true): dẫn tới hồ sơ bác sĩ theo id.
     const suspended = Boolean(item.suspended)
-    const profilePath = !suspended && (isDoctor || item.verifiedDoctor) ? `/doctor/${item.id}` : `/users/${item.username}`
+    const profilePath = !suspended && (isDoctor || item.verifiedDoctor) ? `/doctor/${item.id}` : `/users/${item.id}`
     // USER bị tạm khoá: chỉ hiện "Tạm khoá", không huy hiệu bác sĩ (hợp đồng 02-search).
     const authorShape = item.username && !suspended
       ? {

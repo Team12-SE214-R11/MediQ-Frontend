@@ -6,7 +6,6 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
-  Clock,
   ExternalLink,
   Flag,
   History,
@@ -51,23 +50,8 @@ import { selectActiveUser, useAuthStore } from '../store/auth'
 import { RemovalModal } from '../pages/admin/RemovalModal'
 import { apiClient } from '../lib/api-client'
 import { mapImageUploadError, useUploadImage } from '../hooks/useUploadImage'
-import { LIMITS, cn, excerpt, formatDateTime, maskLicense, readingMinutes, timeAgo, uid } from '../lib/utils'
-import {
-  DELETED_NAME,
-  accountById,
-  activeComments,
-  api,
-  displayNameOf,
-  doctorProfileOf,
-  hasDoctorAnswer,
-  isBookmarked,
-  isVerifiedDoctor,
-  myVote,
-  scoreOf,
-  useCurrentUser,
-  useDb,
-} from '../mock/store'
-import type { Account, Post, PostKind } from '../types'
+import { DELETED_NAME, LIMITS, cn, formatDateTime, timeAgo, uid } from '../lib/utils'
+import type { PostKind } from '../types'
 import {
   Avatar,
   Badge,
@@ -129,24 +113,18 @@ const BADGE_ICON = { sm: 'size-3', md: 'size-3.5', lg: 'size-[18px]' }
 
 /** Chạm / bấm mở tóm tắt chứng chỉ (không phụ thuộc hover để dùng được trên mobile). */
 export function DoctorBadge({
-  account,
   author,
   specialty,
   size = 'sm',
 }: {
-  account?: Account
   author?: AuthorSummary
   specialty?: string | null
   size?: 'sm' | 'md' | 'lg'
 }) {
-  const db = useDb()
   const [open, setOpen] = useState(false)
-  // BR-05: chỉ hiển thị huy hiệu từ cờ verifiedDoctor của API hoặc role hợp lệ.
-  const verified = author ? author.verifiedDoctor === true && author.displayName !== DELETED_NAME : isVerifiedDoctor(account)
-  if (!verified) return null
-  const displayName = author?.displayName ?? account!.displayName
-  const userId = author?.id ?? account!.id
-  const profile = !author && account ? doctorProfileOf(db, account.id) : undefined
+  // BR-05: chỉ hiển thị huy hiệu từ cờ verifiedDoctor của API.
+  if (!author || author.verifiedDoctor !== true || author.displayName === DELETED_NAME) return null
+  const { displayName, id: userId } = author
   return (
     <>
       <button
@@ -170,59 +148,46 @@ export function DoctorBadge({
         <div className="rounded-md bg-badge-gold-light p-4 text-body-md text-badge-gold-dark">
           <p className="text-body-lg font-semibold">{displayName}</p>
           {specialty && <p className="mt-2"><span className="font-medium">Chuyên khoa: </span>{specialty}</p>}
-          {profile && (
-            <dl className="mt-2 space-y-1">
-              <div><dt className="inline font-medium">Chức danh: </dt><dd className="inline">{profile.title}</dd></div>
-              <div><dt className="inline font-medium">Chuyên khoa: </dt><dd className="inline">{profile.specialty}</dd></div>
-              <div><dt className="inline font-medium">Nơi công tác: </dt><dd className="inline">{profile.workplace}</dd></div>
-              <div><dt className="inline font-medium">Số giấy phép: </dt><dd className="inline font-mono">{maskLicense(profile.license)}</dd></div>
-            </dl>
-          )}
           <p className="mt-3">Chứng chỉ hành nghề đã được Ban Quản trị MediQ thẩm định.</p>
         </div>
-        {userId && (
-          <Link to={`/doctor/${userId}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline" onClick={() => setOpen(false)}>
-            Xem hồ sơ bác sĩ
-          </Link>
-        )}
+        <Link to={`/doctor/${userId}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline" onClick={() => setOpen(false)}>
+          Xem hồ sơ bác sĩ
+        </Link>
       </Modal>
     </>
   )
 }
 
 export function AuthorLine({
-  account,
   author,
   date,
   edited,
   size = 36,
 }: {
-  account?: Account
   author?: AuthorSummary | null
   date: string
   edited?: boolean
   size?: number
 }) {
-  const deleted = author !== undefined ? !author || author.displayName === DELETED_NAME : !account || account.status === 'DELETED'
-  const doctor = !deleted && (author ? author.verifiedDoctor === true : isVerifiedDoctor(account))
-  const displayName = deleted ? DELETED_NAME : (author?.displayName ?? displayNameOf(account))
-  const avatarSrc = deleted ? null : (author ? author.avatarUrl : account?.avatar)
-  const username = deleted ? undefined : (author?.username ?? account?.username)
-  const userId = author?.id ?? account?.id
+  const deleted = !author || author.displayName === DELETED_NAME
+  const doctor = !deleted && author.verifiedDoctor === true
+  const displayName = deleted ? DELETED_NAME : author.displayName
+  const avatarSrc = deleted ? null : author.avatarUrl
+  const userId = deleted ? undefined : author.id
   const name = <span className="truncate text-body-md font-semibold text-neutral-900">{displayName}</span>
   return (
     <div className="flex min-w-0 items-center gap-3">
       <Avatar name={displayName} src={avatarSrc} size={size} ring={doctor} />
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {deleted || !username ? (
+          {!userId ? (
             name
           ) : (
-            <Link to={doctor ? `/doctor/${userId}` : `/users/${username}`} className="min-w-0 truncate hover:underline">
+            <Link to={doctor ? `/doctor/${userId}` : `/users/${userId}`} className="min-w-0 truncate hover:underline">
               {name}
             </Link>
           )}
-          <DoctorBadge account={account} author={author ?? undefined} />
+          <DoctorBadge author={author ?? undefined} />
         </div>
         <p className="text-caption text-neutral-500">
           <time dateTime={date} title={formatDateTime(date)}>{timeAgo(date)}</time>
@@ -247,13 +212,9 @@ export function TagChip({
   asLink?: boolean
   to?: string
 }) {
-  const db = useDb()
   const viewer = useAuthStore(selectActiveUser)
   const tagsQuery = useTags({ page: 1, size: LIMITS.pageSize }, !tagProp && Boolean(tagId))
-  const resolved =
-    tagProp ??
-    tagsQuery.data?.items.find((t) => t.id === tagId) ??
-    db.tags.find((t) => t.id === tagId)
+  const resolved = tagProp ?? tagsQuery.data?.items.find((t) => t.id === tagId)
   if (!resolved) return null
   const isDeleted = 'deleted' in resolved && Boolean(resolved.deleted)
   const body = (
@@ -377,8 +338,8 @@ export function TagPicker({
 export function VoteControl({
   targetType,
   targetId,
-  score: scoreProp,
-  myVote: myVoteProp,
+  score,
+  myVote,
   upvoteCount = 0,
   downvoteCount = 0,
   rootType,
@@ -387,43 +348,26 @@ export function VoteControl({
 }: {
   targetType: 'article' | 'comment'
   targetId: string
-  score?: number
-  myVote?: VoteState
+  score: number
+  myVote: VoteState
   upvoteCount?: number
   downvoteCount?: number
   rootType?: 'QUESTION' | 'ARTICLE'
   rootId?: string
   onVoteChange?: (result: VoteResult) => void
 }) {
-  const db = useDb()
-  const me = useCurrentUser()
   const viewer = useAuthStore(selectActiveUser)
   const voteArticle = useVoteArticle(targetId)
   const voteComment = useVoteComment()
   const [optimistic, setOptimistic] = useState<{ score: number; myVote: VoteState } | null>(null)
 
   const disabled = !viewer || viewer.role === 'ADMIN'
-  const isApiMode = myVoteProp !== undefined
-
-  const activeScore = isApiMode ? (optimistic?.score ?? scoreProp ?? 0) : scoreOf(db, targetType, targetId).score
-  const activeVote: VoteState = isApiMode
-    ? (optimistic?.myVote ?? myVoteProp)
-    : (() => {
-        const legacy = myVote(db, me, targetType, targetId)
-        return legacy === 1 ? 'UPVOTE' : legacy === -1 ? 'DOWNVOTE' : 'NONE'
-      })()
+  const activeScore = optimistic?.score ?? score
+  const activeVote: VoteState = optimistic?.myVote ?? myVote
 
   const handleVote = (clicked: 'UPVOTE' | 'DOWNVOTE') => {
-    if (!isApiMode) {
-      try {
-        api.vote(targetType, targetId, clicked === 'UPVOTE' ? 1 : -1)
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : 'Không thể bình chọn.')
-      }
-      return
-    }
-    const baseScore = optimistic?.score ?? scoreProp ?? 0
-    const baseVote = optimistic?.myVote ?? myVoteProp ?? 'NONE'
+    const baseScore = optimistic?.score ?? score
+    const baseVote = optimistic?.myVote ?? myVote
     const next = computeNextVote(baseVote, baseScore, upvoteCount, downvoteCount, clicked)
     // Phản hồi lạc quan tức thì trước khi request hoàn tất; tự hoàn tác trong onError/onSettled.
     setOptimistic({ score: next.score, myVote: next.nextState })
@@ -505,14 +449,11 @@ export function BookmarkButton({
   compact,
 }: {
   postId: string
-  targetType?: 'QUESTION' | 'ARTICLE'
+  targetType: 'QUESTION' | 'ARTICLE'
   bookmarked?: boolean
   compact?: boolean
 }) {
-  // Dữ liệu prototype chỉ dùng thao tác cục bộ; không gắn hook API vào nhánh này.
-  return targetType
-    ? <ApiBookmarkButton postId={postId} targetType={targetType} initialBookmarked={bookmarked} compact={compact} />
-    : <PrototypeBookmarkButton postId={postId} compact={compact} />
+  return <ApiBookmarkButton postId={postId} targetType={targetType} initialBookmarked={bookmarked} compact={compact} />
 }
 
 function ApiBookmarkButton({ postId, targetType, initialBookmarked, compact }: {
@@ -527,19 +468,6 @@ function ApiBookmarkButton({ postId, targetType, initialBookmarked, compact }: {
   if (!viewer || viewer.role === 'ADMIN') return null
   return <BookmarkControl saved={saved} compact={compact} pending={pending} onToggle={() => {
     toggleBookmark.mutate({ targetType, targetId: postId, bookmarked: !saved })
-  }} />
-}
-
-function PrototypeBookmarkButton({ postId, compact }: { postId: string; compact?: boolean }) {
-  const db = useDb()
-  const me = useCurrentUser()
-  if (!me || me.role === 'ADMIN') return null
-  return <BookmarkControl saved={isBookmarked(db, me, postId)} compact={compact} onToggle={() => {
-    try {
-      toast.success(api.toggleBookmark(postId) ? 'Đã lưu vào bộ sưu tập' : 'Đã bỏ lưu')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Không thể lưu.')
-    }
   }} />
 }
 
@@ -665,146 +593,70 @@ export function CardOverflowMenu({
 }
 
 /** QuestionCard không có cột vote: BR-18 chỉ cho vote Article và Comment. */
-export function QuestionCard({ post, item, compact }: { post?: Post; item?: QuestionFeedItem; compact?: boolean }) {
-  const db = useDb()
-  if (item) {
-    return (
-      <article className="group relative rounded-lg border border-neutral-200 bg-white p-4 shadow-sm transition-shadow duration-150 focus-within:border-primary-200 hover:border-primary-200 hover:shadow-md md:p-6">
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <AuthorLine author={item.author} date={item.createdAt} edited={item.edited} />
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <BookmarkButton postId={item.id} targetType="QUESTION" bookmarked={item.bookmarked} compact />
-            <CardOverflowMenu targetType="QUESTION" targetId={item.id} authorId={item.author.id} targetLabel={item.title} />
-          </div>
-        </div>
-        <h3 className="mt-3 line-clamp-2 break-words text-h4 text-neutral-900 group-hover:text-primary-600">
-          <Link to={`/questions/${item.id}`} className="after:absolute after:inset-0">{item.title}</Link>
-        </h3>
-        {!compact && <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{item.excerpt}</p>}
-        <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap gap-2">
-            {item.tags.map((t) => <TagChip key={t.id} tag={t} to={`/?tag=${t.id}`} />)}
-          </div>
-          <p className="flex items-center gap-4 text-caption text-neutral-700">
-            {item.thumbnailUrl && (
-              <span className="inline-flex items-center gap-1"><Camera className="size-4" aria-hidden />Có ảnh</span>
-            )}
-            <span className="inline-flex items-center gap-1"><MessageSquare className="size-4" aria-hidden />{item.commentCount} bình luận</span>
-          </p>
-        </div>
-      </article>
-    )
-  }
-  if (!post) return null
-  const author = accountById(db, post.authorId)
-  const count = activeComments(db, post.id).length
-  const answered = hasDoctorAnswer(db, post.id)
+export function QuestionCard({ item, compact }: { item: QuestionFeedItem; compact?: boolean }) {
   return (
-    <article className={cn('group relative rounded-lg border border-neutral-200 bg-white p-4 shadow-sm transition-shadow duration-150 focus-within:border-primary-200 hover:border-primary-200 hover:shadow-md md:p-6', answered && 'border-l-4 border-l-teal-600')}>
+    <article className="group relative rounded-lg border border-neutral-200 bg-white p-4 shadow-sm transition-shadow duration-150 focus-within:border-primary-200 hover:border-primary-200 hover:shadow-md md:p-6">
       <div className="relative z-10 flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <AuthorLine account={author} date={post.createdAt} edited={!!post.editedAt} />
+          <AuthorLine author={item.author} date={item.createdAt} edited={item.edited} />
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <BookmarkButton postId={post.id} compact />
-          <CardOverflowMenu targetType="QUESTION" targetId={post.id} authorId={post.authorId} targetLabel={post.title} />
+          <BookmarkButton postId={item.id} targetType="QUESTION" bookmarked={item.bookmarked} compact />
+          <CardOverflowMenu targetType="QUESTION" targetId={item.id} authorId={item.author.id} targetLabel={item.title} />
         </div>
       </div>
-      {answered && (
-        <p className="mt-3">
-          <Badge tone="success" icon={<Stethoscope className="size-3.5" aria-hidden />}>Bác sĩ đã trả lời</Badge>
-        </p>
-      )}
       <h3 className="mt-3 line-clamp-2 break-words text-h4 text-neutral-900 group-hover:text-primary-600">
-        <Link to={`/questions/${post.id}`} className="after:absolute after:inset-0">{post.title}</Link>
+        <Link to={`/questions/${item.id}`} className="after:absolute after:inset-0">{item.title}</Link>
       </h3>
-      {!compact && <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{excerpt(post.body)}</p>}
+      {!compact && <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{item.excerpt}</p>}
       <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap gap-2">
-          {post.tagIds.map((id) => <TagChip key={id} tagId={id} />)}
+          {item.tags.map((t) => <TagChip key={t.id} tag={t} to={`/?tag=${t.id}`} />)}
         </div>
         <p className="flex items-center gap-4 text-caption text-neutral-700">
-          {post.images.length > 0 && <span className="inline-flex items-center gap-1"><Camera className="size-4" aria-hidden />{post.images.length} ảnh</span>}
-          <span className="inline-flex items-center gap-1"><MessageSquare className="size-4" aria-hidden />{count} bình luận</span>
+          {item.thumbnailUrl && (
+            <span className="inline-flex items-center gap-1"><Camera className="size-4" aria-hidden />Có ảnh</span>
+          )}
+          <span className="inline-flex items-center gap-1"><MessageSquare className="size-4" aria-hidden />{item.commentCount} bình luận</span>
         </p>
       </div>
     </article>
   )
 }
 
-export function ArticleCard({ post, item, row }: { post?: Post; item?: ArticleFeedItem; row?: boolean }) {
-  const db = useDb()
-  if (item) {
-    return (
-      <article className={cn('group relative overflow-hidden rounded-lg border border-neutral-200 bg-teal-50 shadow-sm transition-shadow duration-150 hover:shadow-md', row && 'md:flex')}>
-        {!row && (
-          <div className="aspect-video w-full bg-teal-100">
-            {item.thumbnailUrl ? (
-              <img src={item.thumbnailUrl} alt="" loading="lazy" className="size-full object-cover" />
-            ) : (
-              <div className="flex size-full items-center justify-center text-teal-700">
-                <Stethoscope className="size-12" aria-hidden />
-              </div>
-            )}
-          </div>
-        )}
-        <div className="min-w-0 flex-1 p-4 md:p-6">
-          <div className="relative z-10 flex items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap gap-2">
-              {item.tags.slice(0, 2).map((t) => <TagChip key={t.id} tag={t} to={`/articles?tag=${t.id}`} />)}
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <BookmarkButton postId={item.id} targetType="ARTICLE" bookmarked={item.bookmarked} compact />
-              <CardOverflowMenu targetType="ARTICLE" targetId={item.id} authorId={item.author.id} targetLabel={item.title} />
-            </div>
-          </div>
-          <h3 className="mt-3 line-clamp-2 break-words text-h4 font-semibold text-neutral-900 group-hover:text-primary-600">
-            <Link to={`/articles/${item.id}`} className="after:absolute after:inset-0">{item.title}</Link>
-          </h3>
-          <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{item.excerpt}</p>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="relative z-10 min-w-0"><AuthorLine author={item.author} date={item.createdAt} edited={item.edited} /></div>
-            <p className="flex items-center gap-3 text-caption text-neutral-700">
-              <span className="inline-flex items-center gap-1"><ArrowBigUp className="size-4" aria-hidden />{item.score}</span>
-              <span className="inline-flex items-center gap-1"><MessageSquare className="size-4" aria-hidden />{item.commentCount}</span>
-            </p>
-          </div>
-        </div>
-      </article>
-    )
-  }
-  if (!post) return null
-  const author = accountById(db, post.authorId)
-  const { score } = scoreOf(db, 'article', post.id)
+export function ArticleCard({ item, row }: { item: ArticleFeedItem; row?: boolean }) {
   return (
     <article className={cn('group relative overflow-hidden rounded-lg border border-neutral-200 bg-teal-50 shadow-sm transition-shadow duration-150 hover:shadow-md', row && 'md:flex')}>
       {!row && (
         <div className="aspect-video w-full bg-teal-100">
-          {post.images[0] ? <img src={post.images[0]} alt="" loading="lazy" className="size-full object-cover" /> : <div className="flex size-full items-center justify-center text-teal-700"><Stethoscope className="size-12" aria-hidden /></div>}
+          {item.thumbnailUrl ? (
+            <img src={item.thumbnailUrl} alt="" loading="lazy" className="size-full object-cover" />
+          ) : (
+            <div className="flex size-full items-center justify-center text-teal-700">
+              <Stethoscope className="size-12" aria-hidden />
+            </div>
+          )}
         </div>
       )}
       <div className="min-w-0 flex-1 p-4 md:p-6">
         <div className="relative z-10 flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap gap-2">
-            {post.tagIds.slice(0, 2).map((id) => <TagChip key={id} tagId={id} />)}
+            {item.tags.slice(0, 2).map((t) => <TagChip key={t.id} tag={t} to={`/articles?tag=${t.id}`} />)}
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <BookmarkButton postId={post.id} compact />
-            <CardOverflowMenu targetType="ARTICLE" targetId={post.id} authorId={post.authorId} targetLabel={post.title} />
+            <BookmarkButton postId={item.id} targetType="ARTICLE" bookmarked={item.bookmarked} compact />
+            <CardOverflowMenu targetType="ARTICLE" targetId={item.id} authorId={item.author.id} targetLabel={item.title} />
           </div>
         </div>
         <h3 className="mt-3 line-clamp-2 break-words text-h4 font-semibold text-neutral-900 group-hover:text-primary-600">
-          <Link to={`/articles/${post.id}`} className="after:absolute after:inset-0">{post.title}</Link>
+          <Link to={`/articles/${item.id}`} className="after:absolute after:inset-0">{item.title}</Link>
         </h3>
-        <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{excerpt(post.body, 140)}</p>
+        <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{item.excerpt}</p>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="relative z-10 min-w-0"><AuthorLine account={author} date={post.createdAt} edited={!!post.editedAt} /></div>
+          <div className="relative z-10 min-w-0"><AuthorLine author={item.author} date={item.createdAt} edited={item.edited} /></div>
           <p className="flex items-center gap-3 text-caption text-neutral-700">
-            <span className="inline-flex items-center gap-1"><Clock className="size-4" aria-hidden />{readingMinutes(post.body)} phút đọc</span>
-            <span className="inline-flex items-center gap-1"><ArrowBigUp className="size-4" aria-hidden />{score}</span>
-            <span className="inline-flex items-center gap-1"><MessageSquare className="size-4" aria-hidden />{activeComments(db, post.id).length}</span>
+            <span className="inline-flex items-center gap-1"><ArrowBigUp className="size-4" aria-hidden />{item.score}</span>
+            <span className="inline-flex items-center gap-1"><MessageSquare className="size-4" aria-hidden />{item.commentCount}</span>
           </p>
         </div>
       </div>
@@ -812,46 +664,42 @@ export function ArticleCard({ post, item, row }: { post?: Post; item?: ArticleFe
   )
 }
 
-export function PostCard({ post, tagItem }: { post?: Post; tagItem?: TagContentItem }) {
-  if (tagItem) {
-    const isArticle = tagItem.contentType === 'ARTICLE'
-    return (
-      <article className={cn('group relative rounded-lg border border-neutral-200 p-4 shadow-sm transition-shadow duration-150 hover:shadow-md md:p-6', isArticle ? 'bg-teal-50' : 'bg-white')}>
-        <div className="relative z-10 flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <Badge tone={isArticle ? 'success' : 'info'}>{isArticle ? 'Bài viết' : 'Câu hỏi'}</Badge>
-            <AuthorLine author={tagItem.author} date={tagItem.createdAt} edited={tagItem.edited} />
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <BookmarkButton postId={tagItem.id} targetType={tagItem.contentType} bookmarked={tagItem.bookmarked} compact />
-            <CardOverflowMenu
-              targetType={tagItem.contentType}
-              targetId={tagItem.id}
-              authorId={tagItem.author.id}
-              targetLabel={tagItem.title}
-            />
-          </div>
+export function PostCard({ tagItem }: { tagItem: TagContentItem }) {
+  const isArticle = tagItem.contentType === 'ARTICLE'
+  return (
+    <article className={cn('group relative rounded-lg border border-neutral-200 p-4 shadow-sm transition-shadow duration-150 hover:shadow-md md:p-6', isArticle ? 'bg-teal-50' : 'bg-white')}>
+      <div className="relative z-10 flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <Badge tone={isArticle ? 'success' : 'info'}>{isArticle ? 'Bài viết' : 'Câu hỏi'}</Badge>
+          <AuthorLine author={tagItem.author} date={tagItem.createdAt} edited={tagItem.edited} />
         </div>
-        <h3 className="mt-3 line-clamp-2 break-words text-h4 text-neutral-900 group-hover:text-primary-600">
-          <Link to={`/${isArticle ? 'articles' : 'questions'}/${tagItem.id}`} className="after:absolute after:inset-0">{tagItem.title}</Link>
-        </h3>
-        <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{tagItem.excerpt}</p>
-        <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-wrap gap-2">
-            {tagItem.tags.map((t) => <TagChip key={t.id} tag={t} />)}
-          </div>
-          <p className="flex items-center gap-4 text-caption text-neutral-700">
-            {isArticle && tagItem.score !== null && (
-              <span className="inline-flex items-center gap-1"><ArrowBigUp className="size-4" aria-hidden />{tagItem.score}</span>
-            )}
-            <span className="inline-flex items-center gap-1"><MessageSquare className="size-4" aria-hidden />{tagItem.commentCount} bình luận</span>
-          </p>
+        <div className="flex shrink-0 items-center gap-1">
+          <BookmarkButton postId={tagItem.id} targetType={tagItem.contentType} bookmarked={tagItem.bookmarked} compact />
+          <CardOverflowMenu
+            targetType={tagItem.contentType}
+            targetId={tagItem.id}
+            authorId={tagItem.author.id}
+            targetLabel={tagItem.title}
+          />
         </div>
-      </article>
-    )
-  }
-  if (!post) return null
-  return post.kind === 'question' ? <QuestionCard post={post} /> : <ArticleCard post={post} row />
+      </div>
+      <h3 className="mt-3 line-clamp-2 break-words text-h4 text-neutral-900 group-hover:text-primary-600">
+        <Link to={`/${isArticle ? 'articles' : 'questions'}/${tagItem.id}`} className="after:absolute after:inset-0">{tagItem.title}</Link>
+      </h3>
+      <p className="mt-2 line-clamp-2 break-words text-body-md text-neutral-700">{tagItem.excerpt}</p>
+      <div className="relative z-10 mt-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap gap-2">
+          {tagItem.tags.map((t) => <TagChip key={t.id} tag={t} />)}
+        </div>
+        <p className="flex items-center gap-4 text-caption text-neutral-700">
+          {isArticle && tagItem.score !== null && (
+            <span className="inline-flex items-center gap-1"><ArrowBigUp className="size-4" aria-hidden />{tagItem.score}</span>
+          )}
+          <span className="inline-flex items-center gap-1"><MessageSquare className="size-4" aria-hidden />{tagItem.commentCount} bình luận</span>
+        </p>
+      </div>
+    </article>
+  )
 }
 
 // ---------- Images ----------

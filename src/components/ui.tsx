@@ -15,7 +15,6 @@ import {
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { cn } from '../lib/utils'
-import { ApiError } from '../mock/store'
 import { HttpApiError } from '../lib/api-client'
 
 // ---------- Button ----------
@@ -381,21 +380,19 @@ export function Toaster() {
   )
 }
 
-/** Chạy một thao tác mock-API: quản lý loading, hiển thị lỗi bằng toast và trả lỗi về cho form. */
+/** Chạy một thao tác gọi API: quản lý loading, hiển thị lỗi bằng toast và trả lỗi về cho form. */
 export function useAction() {
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<ApiError | null>(null)
+  const [error, setError] = useState<HttpApiError | null>(null)
   const run = useCallback(async <T,>(fn: () => Promise<T>, opts: { silent?: boolean } = {}): Promise<T | undefined> => {
     setLoading(true)
     setError(null)
     try {
       return await fn()
     } catch (e) {
-      const err = e instanceof ApiError
+      const err = e instanceof HttpApiError
         ? e
-        : e instanceof HttpApiError
-          ? new ApiError(e.status || 500, e.code, e.message, e.errors)
-          : new ApiError(500, 'INTERNAL_ERROR', e instanceof Error ? e.message : 'Đã có lỗi xảy ra. Vui lòng thử lại.')
+        : new HttpApiError(500, e instanceof Error ? e.message : 'Đã có lỗi xảy ra. Vui lòng thử lại.', 'INTERNAL_ERROR')
       setError(err)
       if (!opts.silent) toast.error(err.message)
       return undefined
@@ -404,16 +401,6 @@ export function useAction() {
     }
   }, [])
   return { loading, error, run, clearError: () => setError(null) }
-}
-
-/** Giả lập thời gian tải dữ liệu lần đầu để hiển thị Skeleton. */
-export function useFakeLoading(key: string, ms = 450) {
-  const [loadedKey, setLoadedKey] = useState<string | null>(null)
-  useEffect(() => {
-    const t = setTimeout(() => setLoadedKey(key), ms)
-    return () => clearTimeout(t)
-  }, [key, ms])
-  return loadedKey !== key
 }
 
 // ---------- Display ----------

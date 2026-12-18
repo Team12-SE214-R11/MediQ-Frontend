@@ -78,7 +78,7 @@ export function App() {
           <Route element={<Authed />}>
             <Route path="/questions/:id" element={<PostDetailPage kind="question" />} />
             <Route path="/articles/:id" element={<PostDetailPage kind="article" />} />
-            <Route path="/users/:username" element={<UserProfilePage />} />
+            <Route path="/users/:userId" element={<UserProfilePage />} />
             <Route path="/doctor/:userId" element={<DoctorProfilePage />} />
             <Route path="/doctors/:userId" element={<DoctorProfilePage />} />
             <Route path="/403" element={<ForbiddenPage />} />

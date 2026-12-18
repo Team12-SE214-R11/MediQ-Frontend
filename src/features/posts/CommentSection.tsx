@@ -23,7 +23,7 @@ import {
 } from '../../hooks/useSocialInteractions'
 import { dedupeById } from '../../hooks/useTags'
 import { LIMITS, cn } from '../../lib/utils'
-import { DELETED_NAME } from '../../mock/store'
+import { DELETED_NAME } from '../../lib/utils'
 import { selectActiveUser, useAuthStore } from '../../store/auth'
 
 type AnyComment = CommentDto | ReplyDto

@@ -1,4 +1,7 @@
 // Giới hạn độ dài và số lượng theo SRS (NFR-06.13 và các REQ liên quan).
+/** Tên hiển thị của tài khoản đã xoá (BR-25, BR-26). */
+export const DELETED_NAME = 'Deleted MediQ user'
+
 export const LIMITS = {
   title: 300,
   questionBody: 10_000,

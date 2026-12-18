@@ -1,6 +1,6 @@
 # MediQ Frontend
 
-Giao diện React + TypeScript + Vite của MediQ. Các màn xác thực và cài đặt tài khoản gọi API thực; các màn nội dung chưa được chuyển đổi vẫn sử dụng dữ liệu mẫu từ prototype.
+Giao diện React + TypeScript + Vite của MediQ. Mọi màn hình gọi API thực qua client sinh từ `openapi.yaml`; không còn dữ liệu mẫu trong mã nguồn.
 
 ## Chạy cục bộ
 

@@ -15,7 +15,7 @@ import { useArticleDetail, useCreateArticle, useUpdateArticle } from '../../hook
 import { useCreateQuestion, useQuestionDetail, useUpdateQuestion } from '../../hooks/useQuestions'
 import { NotFoundPage } from '../../layouts'
 import { LIMITS, formatDateTime } from '../../lib/utils'
-import { useCurrentUser } from '../../mock/store'
+import { useCurrentUser } from '../../store/auth'
 import type { PostKind } from '../../types'
 import { MarkdownEditor } from './MarkdownEditor'
 

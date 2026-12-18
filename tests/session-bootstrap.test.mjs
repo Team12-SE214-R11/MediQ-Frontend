@@ -64,7 +64,6 @@ async function createBootstrap({ initialState = {}, refresh = async () => 'old-t
   let hookCursor = 0
   let clears = 0
   let profileRequests = 0
-  const hydrations = []
   const queryEvents = []
   const queryClient = {
     cancelQueries: () => { queryEvents.push('cancel'); return Promise.resolve() },
@@ -91,7 +90,6 @@ async function createBootstrap({ initialState = {}, refresh = async () => 'old-t
     },
     '@tanstack/react-query': { useQueryClient: () => queryClient },
     '../store/auth': { useAuthStore },
-    '../mock/store': { hydrateRemoteUser: (profile, role) => hydrations.push({ profile, role }) },
     '../lib/api-client': {
       apiClient,
       HttpApiError,
@@ -132,7 +130,7 @@ async function createBootstrap({ initialState = {}, refresh = async () => 'old-t
     }
   }
   return {
-    store, writes, hydrations, queryEvents,
+    store, writes, queryEvents,
     get state() { return store.getState() },
     get clears() { return clears },
     get profileRequests() { return profileRequests },
@@ -157,8 +155,6 @@ test('bootstrap applies the real session helper and passes its children through'
   assert.equal(bootstrap.state.currentUser.id, profileOne.id)
   assert.equal(bootstrap.state.currentUser.role, 'NORMAL_USER')
   assert.equal(bootstrap.state.isInitializing, false)
-  assert.equal(bootstrap.hydrations.length, 1)
-  assert.equal(bootstrap.hydrations[0].role, 'NORMAL_USER')
 })
 
 test('a late profile success after logout cannot restore the old session', async () => {
@@ -172,7 +168,6 @@ test('a late profile success after logout cannot restore the old session', async
   profile.resolve(profileOne)
   await settle()
   assert.deepEqual(authIdentity(bootstrap.state), loggedOut)
-  assert.equal(bootstrap.hydrations.length, 0)
   assert.equal(bootstrap.state.isInitializing, false)
 })
 
@@ -188,7 +183,6 @@ for (const status of [401, 403]) {
     await settle()
     assert.deepEqual(authIdentity(bootstrap.state), loggedOut)
     assert.equal(bootstrap.clears, 0)
-    assert.equal(bootstrap.hydrations.length, 0)
   })
 }
 
@@ -202,7 +196,6 @@ test('a late profile success cannot overwrite a newer login', async () => {
   profile.resolve(profileOne)
   await settle()
   assert.deepEqual(authIdentity(bootstrap.state), newSession)
-  assert.equal(bootstrap.hydrations.length, 0)
 })
 
 for (const status of [401, 403]) {
@@ -217,7 +210,6 @@ for (const status of [401, 403]) {
     await settle()
     assert.deepEqual(authIdentity(bootstrap.state), newSession)
     assert.equal(bootstrap.clears, 0)
-    assert.equal(bootstrap.hydrations.length, 0)
   })
 }
 
@@ -232,7 +224,6 @@ test('a disposed effect makes no session writes when its profile resolves', asyn
   await settle()
   assert.equal(bootstrap.writes.length, writesBefore)
   assert.equal(bootstrap.state.isInitializing, true)
-  assert.equal(bootstrap.hydrations.length, 0)
 })
 
 for (const status of [401, 403]) {
@@ -272,7 +263,6 @@ for (const staleOutcome of ['success', '401']) {
     await settle()
     assert.equal(bootstrap.writes.length, writesBefore)
     assert.equal(bootstrap.state.currentUser.fullName, 'Current profile')
-    assert.equal(bootstrap.hydrations.length, 1)
     assert.equal(bootstrap.clears, 0)
   })
 }
@@ -320,7 +310,6 @@ for (const stage of ['refresh', 'profile']) {
       assert.deepEqual(authIdentity(bootstrap.state), originalSession)
       assert.equal(bootstrap.state.isInitializing, false)
       assert.equal(bootstrap.clears, 0)
-      assert.equal(bootstrap.hydrations.length, 0)
     })
   }
 }
@@ -336,7 +325,6 @@ for (const status of [401, 403]) {
     assert.equal(bootstrap.state.isInitializing, false)
     assert.equal(bootstrap.state.sessionVersion, 1)
     assert.equal(bootstrap.clears, 1)
-    assert.equal(bootstrap.hydrations.length, 0)
   })
 }
 

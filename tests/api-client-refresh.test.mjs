@@ -12,7 +12,6 @@ const authSource = stripTypeScriptTypes(await readFile(new URL('../src/store/aut
 
 async function createClient(transport) {
   const profile = { id: 'user-1' }
-  let remoteSessionClears = 0
   const requests = []
   const context = createContext({ Uint8Array })
   // Mỗi test dùng store thật riêng biệt để kiểm tra cả vòng đời marker, không sao chép logic store vào mock.
@@ -34,7 +33,6 @@ async function createClient(transport) {
       AxiosError,
     },
     '../store/auth': { useAuthStore: store },
-    '../mock/store': { clearRemoteSession: () => { remoteSessionClears++ } },
   }
   const module = new SourceTextModule(source, { context, initializeImportMeta(meta) { meta.env = {} } })
   await module.link((specifier) => {
@@ -45,7 +43,7 @@ async function createClient(transport) {
     }, { context })
   })
   await module.evaluate()
-  return { api: module.namespace.apiClient, store, get state() { return store.getState() }, profile, requests, remoteSessionClears: () => remoteSessionClears }
+  return { api: module.namespace.apiClient, store, get state() { return store.getState() }, profile, requests }
 }
 
 function response(config, status, data) {
@@ -62,7 +60,6 @@ function assertSessionPreserved(client) {
   assert.equal(client.state.currentUser, client.profile)
   assert.equal(client.state.isAuthenticated, true)
   assert.equal(client.state.suspensionDetected, false)
-  assert.equal(client.remoteSessionClears(), 0)
 }
 
 for (const status of [401, 403]) {
@@ -73,7 +70,6 @@ for (const status of [401, 403]) {
     assert.equal(client.state.currentUser, null)
     assert.equal(client.state.isAuthenticated, false)
     assert.equal(client.state.suspensionDetected, false)
-    assert.equal(client.remoteSessionClears(), 1)
   })
 }
 
@@ -111,7 +107,6 @@ test('concurrent expired-token requests share one refresh and retry with new tok
   assert.equal(refreshes, 1)
   assert.equal(profiles.length, 3)
   assert.equal(client.state.accessToken, 'new-token')
-  assert.equal(client.remoteSessionClears(), 0)
 })
 
 test('an exact 403 ACCOUNT_SUSPENDED clears credentials and preserves the suspension marker without refresh', async () => {
@@ -122,7 +117,6 @@ test('an exact 403 ACCOUNT_SUSPENDED clears credentials and preserves the suspen
   assert.equal(client.state.currentUser, null)
   assert.equal(client.state.isAuthenticated, false)
   assert.equal(client.state.suspensionDetected, true)
-  assert.equal(client.remoteSessionClears(), 1)
   assert.deepEqual(client.requests.map((request) => request.url), ['/users/me'])
 })
 
@@ -186,7 +180,6 @@ test('refresh 403 ACCOUNT_SUSPENDED keeps the marker after returning no refreshe
   assert.equal(client.state.suspensionDetected, true)
   assert.equal(client.state.accessToken, null)
   assert.equal(client.state.currentUser, null)
-  assert.equal(client.remoteSessionClears(), 1)
   assert.deepEqual(client.requests.map((request) => request.url), ['/auth/refresh'])
 })
 
@@ -198,7 +191,6 @@ test('an expired-token retry retains a suspension detected by its refresh reques
   assert.equal(client.state.suspensionDetected, true)
   assert.equal(client.state.accessToken, null)
   assert.equal(client.state.isAuthenticated, false)
-  assert.equal(client.remoteSessionClears(), 1)
   assert.deepEqual(client.requests.map((request) => request.url), ['/users/me', '/auth/refresh'])
 })
 
@@ -208,7 +200,6 @@ test('401 TOKEN_REVOKED clears a normal session immediately without attempting r
   assert.equal(client.state.accessToken, null)
   assert.equal(client.state.currentUser, null)
   assert.equal(client.state.suspensionDetected, false)
-  assert.equal(client.remoteSessionClears(), 1)
   assert.deepEqual(client.requests.map((request) => request.url), ['/users/me'])
 })
 
@@ -309,7 +300,6 @@ test('logout while refresh is pending cannot resurrect the logged-out session', 
   assert.equal(client.state.currentUser, null)
   assert.equal(client.state.isAuthenticated, false)
   assert.equal(client.state.suspensionDetected, false)
-  assert.equal(client.remoteSessionClears(), 1)
 })
 
 test('a late refresh cannot clear a newer server suspension', async () => {
@@ -381,7 +371,6 @@ for (const [status, code] of [[401, 'TOKEN_EXPIRED'], [401, 'TOKEN_REVOKED'], [4
     assert.equal(client.state.currentUser, newProfile)
     assert.equal(client.state.isAuthenticated, true)
     assert.equal(client.state.suspensionDetected, false)
-    assert.equal(client.remoteSessionClears(), 0)
     assert.deepEqual(client.requests.map((request) => request.url), ['/auth/refresh', '/auth/login'])
   })
 }
@@ -412,7 +401,6 @@ for (const [status, code] of [[401, 'TOKEN_EXPIRED'], [401, 'TOKEN_REVOKED'], [4
     assert.equal(client.state.currentUser, newProfile)
     assert.equal(client.state.isAuthenticated, true)
     assert.equal(client.state.suspensionDetected, false)
-    assert.equal(client.remoteSessionClears(), 0)
     assert.deepEqual(client.requests.map((request) => request.url), ['/users/me', '/auth/login'])
   })
 }
@@ -457,5 +445,4 @@ test('a delayed expired-token response retries the rotated token without a secon
   assert.equal(client.state.sessionVersion, sessionVersion)
   assert.equal(client.state.currentUser, client.profile)
   assert.equal(client.state.suspensionDetected, false)
-  assert.equal(client.remoteSessionClears(), 0)
 })

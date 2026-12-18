@@ -43,6 +43,17 @@ export function useDoctorProfile(userId: string | undefined) {
   return { viewer, profile, user, visibility, loading: profile.isPending || (!admin && user.isPending) }
 }
 
+/** Hồ sơ công khai của một thành viên (API-USR-03); ADMIN bị server từ chối (BR-03). */
+export function usePublicProfile(userId: string | undefined) {
+  const viewer = useAuthStore((state) => state.currentUser)
+  return useQuery({
+    queryKey: doctorKeys.user(viewer?.id, userId),
+    queryFn: ({ signal }) => doctorApi.getUser(userId!, signal),
+    enabled: !!viewer && !!userId,
+    retry: (count, error) => !(error instanceof HttpApiError && error.status >= 400 && error.status < 500) && count < 1,
+  })
+}
+
 export function useDoctorArticles(userId: string | undefined, enabled: boolean) {
   const viewerId = useAuthStore((state) => state.currentUser?.id)
   return useInfiniteQuery({
