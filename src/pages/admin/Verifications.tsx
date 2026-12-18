@@ -292,9 +292,9 @@ export function VerificationDetailPage() {
       <PageTitle action={<Link to={`/admin/verifications${queueSearch(readFilters(params))}`}
         className="inline-flex items-center gap-2 font-semibold text-primary-700 hover:underline"><ArrowLeft className="size-4" />Quay lại</Link>}>
         <span className="flex flex-wrap items-center gap-3 wrap-anywhere">
-          Hồ sơ #{id}
+          <span title={id}>Hồ sơ #{id?.slice(0, 8)}</span>
           {detail.data && <>
-            {detail.data.applicant.status !== 'DELETED' && detail.data.applicant.displayName}
+            {detail.data.applicant.status !== 'DELETED' && <span>{detail.data.applicant.displayName}</span>}
             <StatusBadge status={detail.data.status} /><StatusBadge status={detail.data.type} />
           </>}
         </span>

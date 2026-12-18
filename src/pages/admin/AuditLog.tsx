@@ -41,21 +41,21 @@ export function AuditLogPage() {
       <PageTitle action={<Button variant="outline" icon={<RefreshCw className="size-4" />} loading={logs.isFetching} onClick={() => void logs.refetch()}>Làm mới</Button>}>
         Nhật ký kiểm toán hệ thống
       </PageTitle>
-      <Card className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
-        <TextInput label="Người thực hiện" value={filters.actor} onChange={(event) => update('actor', event.target.value)} />
-        <Select label="Hành động" value={filters.action} onChange={(event) => update('action', event.target.value)}>
+      <Card className="mb-6 grid items-end gap-4 md:grid-cols-3">
+        <TextInput label="Người thực hiện" placeholder="Tên hoặc ID tài khoản" value={filters.actor} onChange={(event) => update('actor', event.target.value)} />
+        <Select stacked label="Hành động" value={filters.action} onChange={(event) => update('action', event.target.value)}>
           <option value="">Tất cả</option>
           {filters.action && !actions.includes(filters.action) && <option value={filters.action}>{filters.action}</option>}
           {actions.map((action) => <option key={action} value={action}>{action}</option>)}
         </Select>
-        <Select label="Loại đối tượng" value={filters.target} onChange={(event) => update('target', event.target.value)}>
+        <Select stacked label="Loại đối tượng" value={filters.target} onChange={(event) => update('target', event.target.value)}>
           <option value="">Tất cả</option>
           {filters.target && !targets.includes(filters.target) && <option value={filters.target}>{filters.target}</option>}
           {targets.map((target) => <option key={target} value={target}>{target}</option>)}
         </Select>
         <TextInput label="Từ ngày" type="date" value={filters.from} onChange={(event) => update('from', event.target.value)} />
         <TextInput label="Đến ngày" type="date" value={filters.to} onChange={(event) => update('to', event.target.value)} />
-        <Button variant="outline" disabled={!hasFilters} onClick={() => setFilters(initial)}>Xoá bộ lọc</Button>
+        <Button variant="outline" className="h-12 md:h-11" disabled={!hasFilters} onClick={() => setFilters(initial)}>Xoá bộ lọc</Button>
       </Card>
       {reversedRange && <p className="mb-4 text-body-md text-danger-700" role="alert">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
       {logs.isPending ? <AdminLoading /> : logs.isError && !logs.data ? <AdminError error={logs.error} retry={() => void logs.refetch()} /> : (

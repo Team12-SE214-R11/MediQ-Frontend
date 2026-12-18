@@ -170,11 +170,11 @@ export function Textarea({ label, required, hint, error, max, className, id, ref
   )
 }
 
-export function Select({ label, className, children, ...rest }: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
+export function Select({ label, className, children, stacked, ...rest }: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string; stacked?: boolean }) {
   return (
-    <label className="inline-flex items-center gap-2 text-body-md text-neutral-700">
+    <label className={stacked ? 'flex min-w-0 flex-col gap-2 text-body-md font-medium text-neutral-900' : 'inline-flex items-center gap-2 text-body-md text-neutral-700'}>
       <span className="shrink-0">{label}</span>
-      <select {...rest} className={cn(INPUT_BASE, 'h-11 w-auto border-neutral-500 pr-8', className)}>
+      <select {...rest} className={cn(INPUT_BASE, 'border-neutral-500 pr-8', stacked ? 'h-12 min-w-0 truncate font-normal md:h-11' : 'h-11 w-auto', className)}>
         {children}
       </select>
     </label>
@@ -183,7 +183,7 @@ export function Select({ label, className, children, ...rest }: React.SelectHTML
 
 // ---------- Overlays ----------
 let activeOverlays = 0
-let previousBodyOverflow = ''
+let previousRootOverflow = ''
 const overlayNodes = new Set<HTMLElement>()
 
 function getTopOverlay() {
@@ -225,8 +225,8 @@ function useOverlay(open: boolean, onClose: () => void) {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
     overlayNodes.add(node)
     if (activeOverlays === 0) {
-      previousBodyOverflow = document.body.style.overflow
-      document.body.style.overflow = 'hidden'
+      previousRootOverflow = document.documentElement.style.overflow
+      document.documentElement.style.overflow = 'hidden'
     }
     activeOverlays += 1
     const onKey = (event: KeyboardEvent) => handleKey(event)
@@ -238,7 +238,7 @@ function useOverlay(open: boolean, onClose: () => void) {
       overlayNodes.delete(node)
       activeOverlays = Math.max(0, activeOverlays - 1)
       if (activeOverlays === 0) {
-        document.body.style.overflow = previousBodyOverflow
+        document.documentElement.style.overflow = previousRootOverflow
         if (previous?.isConnected) previous.focus()
       } else if (previous?.isConnected && [...overlayNodes].some((other) => other.contains(previous))) {
         previous.focus()
