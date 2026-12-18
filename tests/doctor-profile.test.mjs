@@ -115,7 +115,7 @@ async function createPage({ viewer = { id: viewerId, role: 'NORMAL_USER' }, data
     'react-router': { Link: 'Link', useParams: () => ({ userId: doctorId }) },
     'lucide-react': { ShieldCheck: 'ShieldCheck' },
     '../api/client': { HttpApiError },
-    '../components/domain': { ArticleCard: 'ArticleCard', Disclaimer: 'Disclaimer' },
+    '../components/domain': { ArticleCard: 'ArticleCard', Disclaimer: 'Disclaimer', ReportButton: 'ReportButton' },
     '../components/ui': { ...ui, toast: { success: (message) => toasts.push(message) } },
     '../hooks/use-doctor-profile': hooks,
     '../layouts': { NotFoundPage: 'NotFoundPage' },

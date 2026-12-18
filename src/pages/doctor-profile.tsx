@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ShieldCheck } from 'lucide-react'
 import { HttpApiError } from '../api/client'
-import { ArticleCard, Disclaimer } from '../components/domain'
+import { ArticleCard, Disclaimer, ReportButton } from '../components/domain'
 import { Avatar, Badge, Breadcrumb, Button, Card, ErrorBanner, InfoBox, Modal, SkeletonList, toast } from '../components/ui'
 import { useDoctorArticles, useDoctorProfile } from '../hooks/use-doctor-profile'
 import { NotFoundPage } from '../layouts'
@@ -62,10 +62,15 @@ export function DoctorProfilePage() {
         <div className="flex flex-col items-center gap-4 text-center md:flex-row md:items-start md:text-left">
           <Avatar name={account.displayName} src={account.avatarUrl} size={120} ring={verified} />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-center gap-3 md:justify-start">
-              <h1 className="break-words text-h3 text-neutral-950 md:text-h2">{account.displayName}</h1>
-              {verified ? <button type="button" aria-haspopup="dialog" onClick={() => setShowCredentials(true)} className="touch-target inline-flex items-center gap-2 rounded-full border border-badge-cyan bg-badge-cyan-light px-3 text-body-md font-medium text-badge-cyan-dark"><ShieldCheck className="size-5" aria-hidden />Bác sĩ xác minh</button> : <Badge>{profile.revokedLabel || 'Không còn được xác minh'}</Badge>}
-              {'status' in account && account.status === 'SUSPENDED' && <Badge tone="danger">Tạm khóa</Badge>}
+            <div className="flex flex-wrap items-center justify-center gap-3 md:justify-between">
+              <div className="flex flex-wrap items-center justify-center gap-3 md:justify-start">
+                <h1 className="break-words text-h3 text-neutral-950 md:text-h2">{account.displayName}</h1>
+                {verified ? <button type="button" aria-haspopup="dialog" onClick={() => setShowCredentials(true)} className="touch-target inline-flex items-center gap-2 rounded-full border border-badge-cyan bg-badge-cyan-light px-3 text-body-md font-medium text-badge-cyan-dark"><ShieldCheck className="size-5" aria-hidden />Bác sĩ xác minh</button> : <Badge>{profile.revokedLabel || 'Không còn được xác minh'}</Badge>}
+                {'status' in account && account.status === 'SUSPENDED' && <Badge tone="danger">Tạm khóa</Badge>}
+              </div>
+              {viewer && viewer.role !== 'ADMIN' && !mine && (
+                <ReportButton targetType="ACCOUNT" targetId={profile.user.id} targetLabel={account.displayName} />
+              )}
             </div>
             <p className="mt-1 break-all text-body-md text-neutral-700">@{account.username}</p>
             {details}
@@ -82,9 +87,9 @@ export function DoctorProfilePage() {
           <span>Hiển thị công khai hồ sơ này</span>
           <input type="checkbox" role="switch" checked={!profile.hidden} disabled={visibility.isPending} onChange={(event) => { void changeVisibility(!event.target.checked) }} className="size-6 accent-primary-700" />
         </label>
-        <div className="mt-3 flex flex-col gap-3 md:flex-row">
-          <Link to="/profile/edit" className="py-2 text-body-md font-semibold text-primary-500 underline">Sửa giới thiệu</Link>
-          <Link to="/doctor-verification/apply" className="py-2 text-body-md font-semibold text-primary-500 underline">Nộp hồ sơ cập nhật thông tin chuyên môn</Link>
+        <div className="mt-3 flex flex-col gap-1 md:flex-row md:gap-4">
+          <Link to="/profile/edit" className="inline-flex min-h-11 items-center text-body-md font-semibold text-primary-500 underline">Sửa giới thiệu</Link>
+          <Link to="/doctor-verification/apply" className="inline-flex min-h-11 items-center text-body-md font-semibold text-primary-500 underline">Nộp hồ sơ cập nhật thông tin chuyên môn</Link>
         </div>
       </Card>}
 

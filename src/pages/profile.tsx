@@ -42,7 +42,7 @@ export function UserProfilePage() {
             <p className="mt-1 text-body-md break-all text-neutral-700">@{account.username}</p>
             {mine && <p className="mt-1 text-caption text-neutral-700">Email ({maskEmail(account.email)}) không hiển thị công khai.</p>}
           </div>
-          {!mine && <ReportButton targetType="account" targetId={account.id} />}
+          {!mine && <ReportButton targetType="ACCOUNT" targetId={account.id} targetLabel={account.displayName} />}
         </div>
         {mine && (
           <div className="mt-4 flex flex-col gap-3 md:flex-row">
@@ -54,14 +54,14 @@ export function UserProfilePage() {
         <h2 className="mt-6 text-h4 font-semibold">Giới thiệu</h2>
         <p className="mt-2 text-body-lg break-words whitespace-pre-line text-neutral-700">{account.bio || 'Chưa có giới thiệu.'}</p>
         {profile && (doctor || mine) && (profile.visible || mine) && (
-          <Link to={`/doctor/${account.id}`} className="mt-4 inline-block text-body-md font-semibold text-primary-500 underline">Xem hồ sơ chuyên môn của bác sĩ →</Link>
+          <Link to={`/doctor/${account.id}`} className="mt-2 inline-flex min-h-11 items-center text-body-md font-semibold text-primary-500 underline">Xem hồ sơ chuyên môn của bác sĩ →</Link>
         )}
         {mine && !doctor && (
           <div className="mt-6">
             <InfoBox icon={<ShieldCheck />}>
               <p className="font-semibold text-neutral-900">Bạn là bác sĩ?</p>
               <p className="mt-1">Xác minh chứng chỉ hành nghề để nhận huy hiệu Bác sĩ xác minh và đăng bài viết chuyên môn.</p>
-              <Link to="/doctor-verification/status" className="mt-2 inline-block font-semibold text-primary-500 underline">Xác minh bác sĩ</Link>
+              <Link to="/doctor-verification/status" className="mt-1 inline-flex min-h-11 items-center font-semibold text-primary-500 underline">Xác minh bác sĩ</Link>
             </InfoBox>
           </div>
         )}

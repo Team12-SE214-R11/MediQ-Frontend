@@ -92,6 +92,17 @@ export type VerificationHistoryEntry = components['schemas']['VerificationHistor
 export type SubmissionResult = components['schemas']['SubmissionResult']
 export type DoctorPublicProfile = components['schemas']['DoctorProfile']
 export type LicenseFileDto = components['schemas']['LicenseFile']
+export type NotificationListParams = operations['listNotifications']['parameters']['query']
+export type NotificationListResponse = CleanPage<operations['listNotifications']['responses'][200]['content']['application/json']>
+export type NotificationDto = NotificationListResponse['items'][number]
+export type NotificationTypeDto = NotificationDto['type']
+export type NotificationTargetDto = NotificationDto['target']
+export type UnreadNotificationCountResponse = operations['getUnreadNotificationCount']['responses'][200]['content']['application/json']
+export type MarkNotificationReadResponse = operations['markNotificationAsRead']['responses'][200]['content']['application/json']
+export type MarkAllNotificationsReadResponse = operations['markAllNotificationsAsRead']['responses'][200]['content']['application/json']
+export type ApiReportTargetType = components['schemas']['ReportTargetType']
+export type SubmitReportInput = components['schemas']['SubmitReportRequest']
+export type ReportCreated = components['schemas']['ReportCreated']
 
 export type VerificationSubmitInput = {
   licenseNumber: string
@@ -378,6 +389,20 @@ export const apiClient = {
     request<VerificationHistoryPage>({ method: 'GET', url: '/verification-requests/history', params }),
   getDoctorProfile: (userId: string) =>
     request<DoctorPublicProfile>({ method: 'GET', url: `/doctors/${encodeURIComponent(userId)}` }),
+
+  // Notifications (API-NTF-01..04)
+  listNotifications: (params?: NotificationListParams) =>
+    request<NotificationListResponse>({ method: 'GET', url: '/notifications', params }),
+  getUnreadNotificationCount: () =>
+    request<UnreadNotificationCountResponse>({ method: 'GET', url: '/notifications/unread-count' }),
+  markNotificationAsRead: (notificationId: string) =>
+    request<MarkNotificationReadResponse>({ method: 'PATCH', url: `/notifications/${encodeURIComponent(notificationId)}/read` }),
+  markAllNotificationsAsRead: () =>
+    request<MarkAllNotificationsReadResponse>({ method: 'POST', url: '/notifications/read-all' }),
+
+  // Reports (API-ADM-01)
+  submitReport: (input: SubmitReportInput) =>
+    request<ReportCreated>({ method: 'POST', url: '/reports', data: input }),
 }
 
 export function toBase64Url(value: ArrayBuffer) {
