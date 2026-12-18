@@ -304,9 +304,11 @@ interface DrawerProps {
   children: ReactNode
   footer?: ReactNode
   width?: string
+  /** Bỏ padding vùng nội dung để con tự phủ kín (vd. menu admin nền tối). */
+  flush?: boolean
 }
 
-export function Drawer({ open, onClose, title, side = 'right', children, footer, width = 'md:w-[720px]' }: DrawerProps) {
+export function Drawer({ open, onClose, title, side = 'right', children, footer, width = 'md:w-[720px]', flush }: DrawerProps) {
   const ref = useOverlay(open, onClose)
   const titleId = useId()
   if (!open) return null
@@ -325,7 +327,7 @@ export function Drawer({ open, onClose, title, side = 'right', children, footer,
             <X className="size-5" />
           </IconButton>
         </header>
-        <div className={cn('flex-1 overflow-y-auto p-4 md:p-8', side === 'bottom' && !footer && 'pb-[calc(1rem+env(safe-area-inset-bottom))]')}>{children}</div>
+        <div className={cn('flex-1 overflow-y-auto', !flush && 'p-4 md:p-8', side === 'bottom' && !footer && 'pb-[calc(1rem+env(safe-area-inset-bottom))]')}>{children}</div>
         {footer && <footer className={cn('border-t border-neutral-200 p-4 md:px-8', side === 'bottom' && 'pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-4')}>{footer}</footer>}
       </aside>
     </div>
