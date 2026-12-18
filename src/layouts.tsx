@@ -493,7 +493,7 @@ export function AdminLayout() {
         </header>
         <main id="main" className="p-4 md:p-8"><Outlet /></main>
       </div>
-      <Drawer open={drawer} onClose={() => setDrawer(false)} title="Quản trị" side="left" flush>
+      <Drawer open={drawer} onClose={() => setDrawer(false)} title="Quản trị" side="left" flush dark>
         <div className="flex min-h-full flex-col bg-primary-950 text-white">{navigation}{adminFooter}</div>
       </Drawer>
     </div>

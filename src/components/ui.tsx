@@ -306,9 +306,11 @@ interface DrawerProps {
   width?: string
   /** Bỏ padding vùng nội dung để con tự phủ kín (vd. menu admin nền tối). */
   flush?: boolean
+  /** Nền tối đồng nhất với menu bên trong (header + vùng nội dung). */
+  dark?: boolean
 }
 
-export function Drawer({ open, onClose, title, side = 'right', children, footer, width = 'md:w-[720px]', flush }: DrawerProps) {
+export function Drawer({ open, onClose, title, side = 'right', children, footer, width = 'md:w-[720px]', flush, dark }: DrawerProps) {
   const ref = useOverlay(open, onClose)
   const titleId = useId()
   if (!open) return null
@@ -320,10 +322,10 @@ export function Drawer({ open, onClose, title, side = 'right', children, footer,
   return (
     <div className="fixed inset-0 z-[1000]">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden />
-      <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} className={cn('absolute flex flex-col bg-white shadow-xl', position)}>
-        <header className="flex items-center justify-between gap-4 border-b border-neutral-200 py-3 pr-2 pl-4 md:pl-8">
-          <h2 id={titleId} className="text-h3 text-neutral-900">{title}</h2>
-          <IconButton label="Đóng" onClick={onClose}>
+      <aside ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} className={cn('absolute flex flex-col shadow-xl', dark ? 'bg-primary-950 text-white' : 'bg-white', position)}>
+        <header className={cn('flex items-center justify-between gap-4 border-b py-3 pr-2 pl-4 md:pl-8', dark ? 'border-primary-800' : 'border-neutral-200')}>
+          <h2 id={titleId} className={cn('text-h3', dark ? 'text-white' : 'text-neutral-900')}>{title}</h2>
+          <IconButton label="Đóng" onClick={onClose} className={dark ? 'text-white hover:bg-primary-900' : undefined}>
             <X className="size-5" />
           </IconButton>
         </header>
