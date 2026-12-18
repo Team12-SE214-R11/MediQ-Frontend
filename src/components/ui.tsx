@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { cn } from '../lib/utils'
 import { ApiError } from '../mock/store'
@@ -237,7 +238,8 @@ export function Modal({ open, onClose, title, size = 'md', tone = 'neutral', chi
   const ref = useOverlay(open, onClose)
   const titleId = useId()
   if (!open) return null
-  return (
+  // Portal ra body: modal nằm trong thẻ có stacking context riêng sẽ bị thẻ kế bên vẽ đè.
+  return createPortal(
     <div className="fixed inset-0 z-[1000] flex items-end justify-center md:items-center md:p-6">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} aria-hidden />
       <div
@@ -263,7 +265,8 @@ export function Modal({ open, onClose, title, size = 'md', tone = 'neutral', chi
         <div className="flex-1 overflow-y-auto p-4 md:p-8">{children}</div>
         {footer && <footer className="flex flex-col-reverse gap-3 border-t border-neutral-200 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:flex-row md:justify-end md:px-8 md:pb-4">{footer}</footer>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
