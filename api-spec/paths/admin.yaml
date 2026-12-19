@@ -1,0 +1,2857 @@
+# MediQ — OpenAPI 3.1, Administration & Moderation (18 operations)
+# Nguồn: SRS 3.1.3/3.1.4, REQ-ADM-001..015,
+# UC-ADM-001..015, SD-ADM-01..03 và Database ERD overview.
+# Ưu tiên SRS: không đổi tên/merge Tag; không body cho Report transitions/unsuspend;
+# content-removals dùng contentType/contentId; không thêm bộ lọc dashboard/audit.
+# Pagination: dùng page=1 theo chuẩn API chung 3.1.4.3 và common.yaml;
+# REQ-ADM-009/015 từng ghi page=0; SRS đã sửa thành page từ 1 (PR #98).
+# Chặng 3: đối chiếu DDL tại origin/codex/ph4-db-chang-3, commit 6520438,
+# và common.yaml PR #95 tại d3c0647. Mapping từng trường và điểm lệch cần chốt:
+# review/Stage3-Admin-DDL-Review.md. Không giả định có bảng report_history/comment_count.
+# Success không mang message; client dùng toast cố định theo SRS.
+
+/reports:
+  post:
+    summary: Gửi báo cáo vi phạm
+    description: |-
+      Chỉ NORMAL_USER hoặc VERIFIED_DOCTOR đang ACTIVE. Kiểm tra target còn tồn tại, content ACTIVE (và root ACTIVE với Comment), Account không DELETED/ADMIN, không thuộc chính Reporter.
+      Lý do được trim, không rỗng, tối đa 1.000 ký tự. Chống gửi trùng đồng thời: Reporter không có Report PENDING hoặc REVIEWING cho cùng (targetType, targetId). Sau RESOLVED hoặc REJECTED có thể tạo Report mới; Admin reopen được miễn quy tắc chặn trùng này.
+      Tạo Report PENDING và Notification REPORT_CREATED cho Reporter theo FR-09; không gửi Reported party, không tự ẩn content hay suspend Account theo số lượng Report. Response không chứa ghi chú kiểm duyệt.
+    operationId: submitReport
+    tags:
+    - Administration
+    x-api-id: API-ADM-01
+    x-req: REQ-ADM-001
+    x-uc: UC-ADM-001
+    x-roles:
+    - NORMAL_USER
+    - VERIFIED_DOCTOR
+    security:
+    - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/x-schemas/SubmitReportRequest'
+          examples:
+            reportContent:
+              value:
+                targetType: QUESTION
+                targetId: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                reason: Nội dung khuyến khích tự ý dùng thuốc kê đơn.
+            reportAccount:
+              value:
+                targetType: ACCOUNT
+                targetId: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                reason: Tài khoản liên tục đăng thông tin y tế sai lệch.
+    responses:
+      '201':
+        description: Đã tạo Report PENDING; đối tượng bị báo cáo giữ nguyên trạng thái.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/ReportCreated'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 20291882-a80a-4fa2-bf50-3c469bbf4cf6
+                  targetType: QUESTION
+                  targetId: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                  reason: Nội dung khuyến khích tự ý dùng thuốc kê đơn.
+                  status: PENDING
+                  createdAt: '2026-11-21T10:00:00Z'
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        description: 403 — ADMIN không được báo cáo; cấm tự báo cáo content hoặc Account.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              selfReport:
+                value:
+                  status: 403
+                  code: SELF_REPORT_NOT_ALLOWED
+                  message: Bạn không thể báo cáo nội dung hoặc tài khoản của chính mình.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              roleNotAllowed:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Quản trị viên không dùng chức năng gửi báo cáo.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: 422 — targetType/targetId hoặc reason vi phạm quy tắc trường.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              blankReason:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reason
+                    code: BLANK
+                    message: Lý do không được rỗng sau khi loại khoảng trắng.
+              longReason:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reason
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Lý do tối đa 1.000 ký tự.
+              missingTarget:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: targetId
+                    code: REQUIRED
+                    message: Vui lòng chọn đối tượng báo cáo.
+              invalidTargetType:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: targetType
+                    code: INVALID_FORMAT
+                    message: Loại đối tượng phải là QUESTION, ARTICLE, COMMENT hoặc ACCOUNT.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '400':
+        $ref: '#/x-responses/Malformed'
+      '404':
+        $ref: '#/x-responses/NotFound'
+      '409':
+        description: 409 — Reporter đã có Report PENDING/REVIEWING cho cùng target.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              duplicateReport:
+                value:
+                  status: 409
+                  code: REPORT_ALREADY_EXISTS
+                  message: Bạn đã có báo cáo đang chờ xử lý cho đối tượng này.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+/admin/reports:
+  get:
+    summary: Xem danh sách báo cáo vi phạm
+    description: Chỉ ADMIN. Lọc theo status, targetType và relatedUserId (Account bị report hoặc tác giả content
+      bị report). Sắp xếp createdAt giảm dần, id giảm dần để ổn định. Không assign Report cho Admin cụ thể. Đối
+      tượng DELETED chỉ trả dấu đã xoá, không trả lại đoạn trích nội dung. Không đổi trạng thái khi xem.
+    operationId: listReports
+    tags:
+    - Administration
+    x-api-id: API-ADM-02
+    x-req: REQ-ADM-002
+    x-uc: UC-ADM-002
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/pageParam
+    - $ref: ../components/common.yaml#/components/parameters/sizeParam
+    - name: status
+      in: query
+      required: false
+      description: Trạng thái báo cáo; bỏ trống để lấy mọi trạng thái.
+      schema:
+        $ref: '#/x-schemas/ReportStatus'
+    - name: targetType
+      in: query
+      required: false
+      description: Loại đối tượng bị báo cáo.
+      schema:
+        $ref: '#/x-schemas/ReportTargetType'
+    - name: relatedUserId
+      in: query
+      required: false
+      description: Account bị report trực tiếp hoặc tác giả content bị report; không phải bộ lọc Reporter.
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        description: Danh sách Report khớp bộ lọc; phân trang phẳng theo SRS 3.1.4.3.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/ReportPage'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  items:
+                  - id: 20291882-a80a-4fa2-bf50-3c469bbf4cf6
+                    targetType: QUESTION
+                    targetId: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                    targetExcerpt: Tư vấn dùng thuốc không đúng chỉ định
+                    reason: Nội dung khuyến khích tự ý dùng thuốc kê đơn.
+                    reporter:
+                      id: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                      username: nguyenvanlan
+                      displayName: Nguyễn Văn Lan
+                      avatarUrl: null
+                      verifiedDoctor: false
+                    createdAt: '2026-11-21T10:00:00Z'
+                    status: PENDING
+                  page: 1
+                  size: 20
+                  totalItems: 1
+                  totalPages: 1
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidPage:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: page
+                    code: OUT_OF_RANGE
+                    message: Trang phải là số nguyên từ 1 trở lên.
+              invalidSize:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: size
+                    code: OUT_OF_RANGE
+                    message: Kích thước trang phải từ 1 đến 20.
+              invalidStatus:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: status
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+              invalidTargetType:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: targetType
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+              invalidRelatedUserId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: relatedUserId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+/admin/reports/{reportId}:
+  get:
+    summary: Xem chi tiết báo cáo
+    description: |-
+      Chỉ ADMIN. Trả Reporter, lý do, thời gian, lịch sử trạng thái và toàn bộ target hiện còn truy cập được; Comment kèm rootType/rootId. Xem không tự chuyển PENDING sang REVIEWING, không tạo Notification.
+      Target đã DELETED: trả status DELETED và title/body/author/account = null; không phục hồi nội dung, ảnh hoặc revision. Account đã xoá chỉ còn mã nội bộ, không lộ email/username cũ (BR-29).
+      reports không có bảng lịch sử riêng: history là projection từ sự kiện khởi tạo (created_at/reporter_id) và audit_logs của đúng Report, sắp created_at/id tăng dần; mỗi lần reject/reopen phải được giữ riêng. Service ghi fromStatus/toStatus trong metadata cùng giao dịch, kể cả nhánh tự RESOLVED; không dựng lịch sử từ một reviewed_at hiện tại. updatedAt = COALESCE(reports.updated_at, reports.created_at).
+    operationId: getReportDetail
+    tags:
+    - Administration
+    x-api-id: API-ADM-03
+    x-req: REQ-ADM-002
+    x-uc: UC-ADM-002
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: '#/x-parameters/reportId'
+    responses:
+      '200':
+        description: Chi tiết Report và ngữ cảnh target; chỉ dành cho quản trị.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/ReportDetail'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 20291882-a80a-4fa2-bf50-3c469bbf4cf6
+                  targetType: QUESTION
+                  targetId: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                  targetExcerpt: Tư vấn dùng thuốc không đúng chỉ định
+                  reason: Nội dung khuyến khích tự ý dùng thuốc kê đơn.
+                  reporter:
+                    id: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                    username: nguyenvanlan
+                    displayName: Nguyễn Văn Lan
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  createdAt: '2026-11-21T10:00:00Z'
+                  status: PENDING
+                  updatedAt: '2026-11-21T10:00:00Z'
+                  history:
+                  - status: PENDING
+                    changedAt: '2026-11-21T10:00:00Z'
+                    actorId: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                  target:
+                    id: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                    targetType: QUESTION
+                    status: ACTIVE
+                    title: Tư vấn dùng thuốc không đúng chỉ định
+                    body: Nội dung câu hỏi cần kiểm duyệt.
+                    author:
+                      id: 6114b4e1-6ac5-4433-9e83-4a56a5920c68
+                      username: nguyenvanan
+                      displayName: Nguyễn Văn An
+                      avatarUrl: null
+                      verifiedDoctor: false
+                    rootType: null
+                    rootId: null
+                    account: null
+              deletedTarget:
+                summary: 'Target bị xoá: che toàn bộ nội dung và tác giả'
+                value:
+                  id: 20291882-a80a-4fa2-bf50-3c469bbf4cf6
+                  targetType: QUESTION
+                  targetId: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                  targetExcerpt: null
+                  reason: Nội dung khuyến khích tự ý dùng thuốc kê đơn.
+                  reporter:
+                    id: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                    username: nguyenvanlan
+                    displayName: Nguyễn Văn Lan
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  createdAt: '2026-11-21T10:00:00Z'
+                  status: PENDING
+                  updatedAt: '2026-11-21T10:00:00Z'
+                  history:
+                  - status: PENDING
+                    changedAt: '2026-11-21T10:00:00Z'
+                    actorId: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                  target:
+                    id: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                    targetType: QUESTION
+                    status: DELETED
+                    title: null
+                    body: null
+                    author: null
+                    rootType: null
+                    rootId: null
+                    account: null
+              reopenCycleAutoResolved:
+                summary: Lịch sử lặp reject/reopen rồi tự giải quyết khi target bị xoá
+                value:
+                  id: 20291882-a80a-4fa2-bf50-3c469bbf4cf6
+                  targetType: QUESTION
+                  targetId: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                  targetExcerpt: null
+                  reason: Nội dung khuyến khích tự ý dùng thuốc kê đơn.
+                  reporter:
+                    id: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                    username: nguyenvanlan
+                    displayName: Nguyễn Văn Lan
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  createdAt: '2026-11-21T10:00:00Z'
+                  status: RESOLVED
+                  updatedAt: '2026-11-21T10:20:00Z'
+                  history:
+                  - status: PENDING
+                    changedAt: '2026-11-21T10:00:00Z'
+                    actorId: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                  - status: REVIEWING
+                    changedAt: '2026-11-21T10:05:00Z'
+                    actorId: 569fa009-3846-4bdb-bb64-e75a645ea18d
+                  - status: REJECTED
+                    changedAt: '2026-11-21T10:10:00Z'
+                    actorId: 569fa009-3846-4bdb-bb64-e75a645ea18d
+                  - status: REVIEWING
+                    changedAt: '2026-11-21T10:15:00Z'
+                    actorId: 569fa009-3846-4bdb-bb64-e75a645ea18d
+                  - status: RESOLVED
+                    changedAt: '2026-11-21T10:20:00Z'
+                    actorId: null
+                  target:
+                    id: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                    targetType: QUESTION
+                    status: DELETED
+                    title: null
+                    body: null
+                    author: null
+                    rootType: null
+                    rootId: null
+                    account: null
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidReportId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reportId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+/admin/reports/{reportId}/review:
+  post:
+    summary: Tiếp nhận báo cáo
+    description: |-
+      Chỉ ADMIN; không có request body. Chuyển PENDING → REVIEWING có kiểm tra trạng thái tại thời điểm ghi để chống thao tác đồng thời. Cùng giao dịch: cập nhật Report và ghi audit REPORT_REVIEW_STARTED với metadata.fromStatus/toStatus để dựng history; không có bảng report_history riêng.
+      Không tạo Notification cho cả hai bên.
+      Content và Account mục tiêu giữ nguyên; xoá content và suspend là hai thao tác riêng (API-ADM-09, API-ADM-12).
+    operationId: startReviewingReport
+    tags:
+    - Administration
+    x-api-id: API-ADM-04
+    x-req: REQ-ADM-003
+    x-uc: UC-ADM-003
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: '#/x-parameters/reportId'
+    responses:
+      '200':
+        description: Report đã chuyển REVIEWING.
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/x-schemas/ReportTransitionResponse'
+              - type: object
+                properties:
+                  status:
+                    const: REVIEWING
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 20291882-a80a-4fa2-bf50-3c469bbf4cf6
+                  status: REVIEWING
+                  updatedAt: '2026-11-21T10:00:00Z'
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidReportId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reportId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+      '409':
+        description: 409 — Trạng thái nguồn phải là PENDING; thất bại không tạo hiệu ứng phụ.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidState:
+                value:
+                  status: 409
+                  code: INVALID_REPORT_STATE
+                  message: Báo cáo phải ở trạng thái PENDING để thực hiện thao tác này.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+/admin/reports/{reportId}/resolve:
+  post:
+    summary: Hoàn tất xử lý báo cáo
+    description: |-
+      Chỉ ADMIN; không có request body. Chuyển REVIEWING → RESOLVED có kiểm tra trạng thái tại thời điểm ghi để chống thao tác đồng thời. Cùng giao dịch: cập nhật Report, tạo Notification và ghi audit REPORT_RESOLVED với metadata.fromStatus/toStatus để dựng history; không có bảng report_history riêng.
+      Tạo REPORT_RESOLVED cho Reporter và REPORT_AGAINST_YOU_RESOLVED cho Reported party theo FR-09; bên bị report không thấy danh tính Reporter hoặc ghi chú nội bộ. Vẫn lưu Notification cho người nhận SUSPENDED; bỏ qua Account DELETED. RESOLVED là trạng thái cuối, không mở lại.
+      Content và Account mục tiêu giữ nguyên; xoá content và suspend là hai thao tác riêng (API-ADM-09, API-ADM-12).
+    operationId: resolveReport
+    tags:
+    - Administration
+    x-api-id: API-ADM-05
+    x-req: REQ-ADM-004
+    x-uc: UC-ADM-004
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: '#/x-parameters/reportId'
+    responses:
+      '200':
+        description: Report đã chuyển RESOLVED.
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/x-schemas/ReportTransitionResponse'
+              - type: object
+                properties:
+                  status:
+                    const: RESOLVED
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 20291882-a80a-4fa2-bf50-3c469bbf4cf6
+                  status: RESOLVED
+                  updatedAt: '2026-11-21T10:00:00Z'
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidReportId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reportId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+      '409':
+        description: 409 — Trạng thái nguồn phải là REVIEWING; thất bại không tạo hiệu ứng phụ.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidState:
+                value:
+                  status: 409
+                  code: INVALID_REPORT_STATE
+                  message: Báo cáo phải ở trạng thái REVIEWING để thực hiện thao tác này.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+/admin/reports/{reportId}/reject:
+  post:
+    summary: Từ chối báo cáo không có căn cứ
+    description: |-
+      Chỉ ADMIN; không có request body. Chuyển REVIEWING → REJECTED có kiểm tra trạng thái tại thời điểm ghi để chống thao tác đồng thời. Cùng giao dịch: cập nhật Report, tạo Notification và ghi audit REPORT_REJECTED với metadata.fromStatus/toStatus để dựng history; không có bảng report_history riêng.
+      Chỉ Reporter nhận Notification REPORT_REJECTED; Reported party không nhận thông báo. Reporter không thể tự đổi trạng thái Report này, nhưng có thể tạo Report mới theo REQ-ADM-001.
+      Content và Account mục tiêu giữ nguyên; xoá content và suspend là hai thao tác riêng (API-ADM-09, API-ADM-12).
+    operationId: rejectReport
+    tags:
+    - Administration
+    x-api-id: API-ADM-06
+    x-req: REQ-ADM-005
+    x-uc: UC-ADM-005
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: '#/x-parameters/reportId'
+    responses:
+      '200':
+        description: Report đã chuyển REJECTED.
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/x-schemas/ReportTransitionResponse'
+              - type: object
+                properties:
+                  status:
+                    const: REJECTED
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 20291882-a80a-4fa2-bf50-3c469bbf4cf6
+                  status: REJECTED
+                  updatedAt: '2026-11-21T10:00:00Z'
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidReportId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reportId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+      '409':
+        description: 409 — Trạng thái nguồn phải là REVIEWING; thất bại không tạo hiệu ứng phụ.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidState:
+                value:
+                  status: 409
+                  code: INVALID_REPORT_STATE
+                  message: Báo cáo phải ở trạng thái REVIEWING để thực hiện thao tác này.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+/admin/reports/{reportId}/reopen:
+  post:
+    summary: Xem xét lại báo cáo đã bị từ chối
+    description: |-
+      Chỉ ADMIN; không có request body. Chuyển REJECTED → REVIEWING có kiểm tra trạng thái tại thời điểm ghi để chống thao tác đồng thời. Cùng giao dịch: cập nhật Report, tạo Notification và ghi audit REPORT_REOPENED với metadata.fromStatus/toStatus để dựng history; không có bảng report_history riêng.
+      Chỉ Reporter nhận Notification REPORT_REOPENED. Không bị chặn bởi quy tắc chống Report trùng của thao tác submit; RESOLVED không bao giờ mở lại.
+      Content và Account mục tiêu giữ nguyên; xoá content và suspend là hai thao tác riêng (API-ADM-09, API-ADM-12).
+    operationId: reopenReport
+    tags:
+    - Administration
+    x-api-id: API-ADM-07
+    x-req: REQ-ADM-006
+    x-uc: UC-ADM-006
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: '#/x-parameters/reportId'
+    responses:
+      '200':
+        description: Report đã chuyển REVIEWING.
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/x-schemas/ReportTransitionResponse'
+              - type: object
+                properties:
+                  status:
+                    const: REVIEWING
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 20291882-a80a-4fa2-bf50-3c469bbf4cf6
+                  status: REVIEWING
+                  updatedAt: '2026-11-21T10:00:00Z'
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidReportId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reportId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+      '409':
+        description: 409 — Trạng thái nguồn phải là REJECTED; thất bại không tạo hiệu ứng phụ.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidState:
+                value:
+                  status: 409
+                  code: INVALID_REPORT_STATE
+                  message: Báo cáo phải ở trạng thái REJECTED để thực hiện thao tác này.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+/admin/reports/{reportId}/images:
+  get:
+    summary: Xem ảnh đính kèm của nội dung bị báo cáo
+    description: 'Chỉ ADMIN. Trả toàn bộ ảnh CONFIRMED hiện đang gắn với content ACTIVE, không phân trang: Question
+      tối đa 5, Article 20, Comment 3. Không gồm ảnh DETACHED trong history. Report nhắm ACCOUNT trả images rỗng.
+      Report không tồn tại hoặc content/root DELETED trả 404. URL không chứa PII; không cho sửa, thay hoặc gỡ riêng
+      từng ảnh.'
+    operationId: getReportedContentImages
+    tags:
+    - Administration
+    x-api-id: API-ADM-08
+    x-req: REQ-ADM-007
+    x-uc: UC-ADM-007
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: '#/x-parameters/reportId'
+    responses:
+      '200':
+        description: Danh sách ảnh chỉ đọc; images có thể rỗng.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/ReportedImagesResponse'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  images:
+                  - imageId: 46300846-4363-4a55-84b1-65b848aee72c
+                    originalUrl: https://media.mediq.example/images/46300846-4363-4a55-84b1-65b848aee72c/original.jpg
+                    displayUrl: https://media.mediq.example/images/46300846-4363-4a55-84b1-65b848aee72c/display.webp
+                    thumbnailUrl: https://media.mediq.example/images/46300846-4363-4a55-84b1-65b848aee72c/thumbnail.webp
+              accountOrNoImages:
+                value:
+                  images: []
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidReportId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reportId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+/admin/content-removals:
+  post:
+    summary: Gỡ nội dung vi phạm bằng xoá mềm lan truyền
+    description: |-
+      Chỉ ADMIN; contentType/contentId xác định QUESTION, ARTICLE hoặc COMMENT đang ACTIVE. Report không bắt buộc. reason là tuỳ chọn, tối đa 1.000 ký tự.
+      Thực hiện nguyên tử: root Question/Article → mọi Comment mọi cấp; Comment → toàn bộ Reply con/cháu. Ghi status = DELETED, deleted_at và delete_reason = ADMIN_REMOVED trên mục gỡ trực tiếp; trigger DDL 03 lan truyền CASCADE_FROM_ROOT/CASCADE_FROM_PARENT và chuyển mọi Image CONFIRMED/DETACHED liên quan sang SOFT_DELETED cùng thời điểm. Revision history không còn truy cập; commentCount ở các API khác tính từ COUNT Comment ACTIVE, không có cột comment_count để cập nhật. Ghi CONTENT_REMOVED với lý do trong metadata. Không khôi phục, không sửa content, không xoá riêng ảnh.
+      Cùng transaction với việc gỡ: mọi Report PENDING/REVIEWING nhắm vào mục gỡ trực tiếp và vào các Comment bị cascade (CASCADE_FROM_ROOT/CASCADE_FROM_PARENT) được đóng thành RESOLVED (handled_by = Admin, resolution_note = reason hoặc ghi chú mặc định), mỗi Report ghi audit REPORT_RESOLVED; Report ACCOUNT không bị ảnh hưởng. Notification REPORT_RESOLVED (từng Reporter) và REPORT_AGAINST_YOU_RESOLVED (chủ nội dung, một lần cho mỗi đối tượng) dùng event_id ổn định theo từng lần chuyển trạng thái (dùng lại khi retry), gửi sau khi commit trong transaction riêng; lỗi gửi chỉ ghi log, không rollback việc gỡ. Khác với luồng tác giả tự xoá (USER_DELETED, xử lý bởi listener riêng). Không phát sinh endpoint DELETE content quản trị mới.
+    operationId: removeContentByAdmin
+    tags:
+    - Administration
+    x-api-id: API-ADM-09
+    x-req: REQ-ADM-008
+    x-uc: UC-ADM-008
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/x-schemas/ContentRemovalRequest'
+          examples:
+            removeQuestion:
+              value:
+                contentType: QUESTION
+                contentId: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                reason: Thông tin điều trị không có căn cứ, gây nguy hiểm.
+    responses:
+      '200':
+        description: Nội dung đã DELETED cùng cascade; kết quả không kèm văn bản/ảnh đã gỡ.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/ContentRemovalResponse'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  contentType: QUESTION
+                  contentId: 0c37bdb9-8273-4730-83f0-41708fb200ba
+                  status: DELETED
+                  deletedAt: '2026-11-21T10:00:00Z'
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — contentType/contentId không hợp lệ hoặc reason quá dài.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidType:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: contentType
+                    code: INVALID_FORMAT
+                    message: Loại nội dung phải là QUESTION, ARTICLE hoặc COMMENT.
+              missingId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: contentId
+                    code: REQUIRED
+                    message: Thiếu định danh nội dung.
+              longReason:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reason
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Lý do tối đa 1.000 ký tự.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '400':
+        $ref: '#/x-responses/Malformed'
+      '404':
+        $ref: '#/x-responses/NotFound'
+/admin/accounts:
+  get:
+    summary: Xem danh sách tài khoản chưa bị xoá
+    description: Chỉ ADMIN. Bao gồm Account ADMIN để quản lý đầy đủ nhưng không cho tự suspend. Chỉ trả ACTIVE hoặc
+      SUSPENDED; loại Account DELETED hoàn toàn. Phân trang offset, tối đa 20; không định nghĩa thêm bộ lọc role/status
+      ngoài REQ-ADM-009. Các trường nhạy cảm chỉ có trong API quản trị, không dùng response này cho public profile.
+    operationId: listAccountsAdmin
+    tags:
+    - Administration
+    x-api-id: API-ADM-10
+    x-req: REQ-ADM-009
+    x-uc: UC-ADM-009
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/pageParam
+    - $ref: ../components/common.yaml#/components/parameters/sizeParam
+    responses:
+      '200':
+        description: Danh sách Account chưa DELETED; phân trang phẳng.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/AccountPage'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  items:
+                  - id: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                    displayName: Nguyễn Văn Lan
+                    username: nguyenvanlan
+                    role: NORMAL_USER
+                    status: ACTIVE
+                  page: 1
+                  size: 20
+                  totalItems: 1
+                  totalPages: 1
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidPage:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: page
+                    code: OUT_OF_RANGE
+                    message: Trang phải là số nguyên từ 1 trở lên.
+              invalidSize:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: size
+                    code: OUT_OF_RANGE
+                    message: Kích thước trang phải từ 1 đến 20.
+      '500':
+        $ref: '#/x-responses/Internal'
+/admin/accounts/{userId}:
+  get:
+    summary: Xem chi tiết tài khoản
+    description: Chỉ ADMIN. Trả displayName, username, email, role, status, createdAt và suspendedUntil. Account
+      DELETED trả 404; không trả password hash, secret TOTP hoặc token. suspendedUntil = null khi ACTIVE hoặc suspension
+      vô thời hạn; phân biệt bằng status.
+    operationId: getAccountDetailAdmin
+    tags:
+    - Administration
+    x-api-id: API-ADM-11
+    x-req: REQ-ADM-009
+    x-uc: UC-ADM-009
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/userIdParam
+    responses:
+      '200':
+        description: Thông tin Account dành riêng cho quản trị.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/AdminAccountDetail'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                  displayName: Nguyễn Văn Lan
+                  username: nguyenvanlan
+                  role: NORMAL_USER
+                  status: ACTIVE
+                  email: lan@example.test
+                  createdAt: '2026-10-01T08:00:00Z'
+                  suspendedUntil: null
+                  suspensionReason: null
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidUserId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: userId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+/admin/accounts/{userId}/suspend:
+  post:
+    summary: Tạm khoá tài khoản và thu hồi mọi phiên
+    description: |-
+      Chỉ ADMIN; target phải ACTIVE và khác chính Admin. days bắt buộc: số nguyên 1..365 (preset 1/3/7/30/180/365 hoặc tuỳ chỉnh), null biểu thị lựa chọn vô thời hạn rõ ràng. Không có days không đồng nghĩa vô thời hạn. reason tuỳ chọn tối đa 1.000 ký tự theo giới hạn chung API Admin.
+      Cùng giao dịch: đổi SUSPENDED, ghi suspendedUntil từ thời điểm server, vô hiệu hoá ngay toàn bộ Access Token và Refresh Token kể cả chưa hết hạn, ghi audit SUSPEND kèm thời hạn/lý do. Token cũ nhận 401 TOKEN_REVOKED; đăng nhập mới lúc SUSPENDED nhận 403 ACCOUNT_SUSPENDED.
+      Scheduled job chuyển ACTIVE khi đến hạn; không ghi thêm audit cho tự hết hạn. Token cũ không phục hồi. Không suspend lại để thay hạn khi đã SUSPENDED.
+      Ánh xạ days → accounts.suspended_until; không lưu days thành cột riêng. Trigger accounts thu hồi refresh_tokens.revoked_at và đặt accounts.token_valid_after bằng thời điểm đình chỉ (NFR-04.6); Service từ chối Access Token có iat <= token_valid_after, kể cả sau unsuspend. reason đầy đủ tối đa 1.000 ký tự lưu vào accounts.suspension_reason (VARCHAR(1000)) và vào metadata.reason của audit SUSPEND cùng transaction. GET chi tiết đọc accounts.suspension_reason khi SUSPENDED. Xem quyết định chặng 3 trong review/Stage3-Admin-DDL-Review.md.
+    operationId: suspendAccount
+    tags:
+    - Administration
+    x-api-id: API-ADM-12
+    x-req: REQ-ADM-010
+    x-uc: UC-ADM-010
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/userIdParam
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/x-schemas/SuspendAccountRequest'
+          examples:
+            sevenDays:
+              value:
+                days: 7
+                reason: Liên tục đăng thông tin y tế sai lệch.
+            indefinite:
+              value:
+                days: null
+    responses:
+      '200':
+        description: Tài khoản SUSPENDED; mọi phiên hiện có đã bị thu hồi.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/SuspendedAccountResponse'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                  status: SUSPENDED
+                  suspendedUntil: '2026-11-28T10:00:00Z'
+              indefinite:
+                value:
+                  id: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                  status: SUSPENDED
+                  suspendedUntil: null
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        description: 403 — Sai role hoặc Admin tự khoá chính mình.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              selfSuspend:
+                value:
+                  status: 403
+                  code: CANNOT_SUSPEND_SELF
+                  message: Bạn không thể tạm khoá tài khoản quản trị của chính mình.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              roleNotAllowed:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Chỉ quản trị viên được tạm khoá tài khoản.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: 422 — Thiếu thời hạn, days ngoài 1..365 hoặc lý do quá dài.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              missingDuration:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: days
+                    code: REQUIRED
+                    message: Chọn số ngày hoặc chọn vô thời hạn bằng days = null.
+              outOfRange:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: days
+                    code: OUT_OF_RANGE
+                    message: Thời hạn phải là số nguyên từ 1 đến 365 ngày hoặc null.
+              longReason:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: reason
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Lý do tối đa 1.000 ký tự.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+      '400':
+        $ref: '#/x-responses/Malformed'
+      '409':
+        description: 409 — Account không còn ACTIVE tại thời điểm ghi.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              alreadySuspended:
+                value:
+                  status: 409
+                  code: ACCOUNT_ALREADY_SUSPENDED
+                  message: Tài khoản đã bị tạm khoá. Vui lòng tải lại thông tin.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+/admin/accounts/{userId}/unsuspend:
+  post:
+    summary: Mở khoá thủ công trước thời hạn
+    description: Chỉ ADMIN; không có request body. Target phải SUSPENDED tại thời điểm ghi. Đổi ACTIVE, xoá suspendedUntil
+      và ghi audit UNSUSPEND nguyên tử. Mọi token đã bị thu hồi khi suspend vẫn vô hiệu; người dùng phải đăng nhập
+      lại để lấy phiên mới. Account không tồn tại/DELETED trả 404, đã ACTIVE trả 409.
+    operationId: unsuspendAccount
+    tags:
+    - Administration
+    x-api-id: API-ADM-13
+    x-req: REQ-ADM-011
+    x-uc: UC-ADM-011
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/userIdParam
+    responses:
+      '200':
+        description: Tài khoản ACTIVE; không phục hồi token cũ.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/UnsuspendedAccountResponse'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                  status: ACTIVE
+                  suspendedUntil: null
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidUserId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: userId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+      '409':
+        description: 409 — Account đã ACTIVE, không cần mở khoá.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              notSuspended:
+                value:
+                  status: 409
+                  code: ACCOUNT_NOT_SUSPENDED
+                  message: Tài khoản hiện không bị tạm khoá.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+/admin/tags:
+  post:
+    summary: Tạo thẻ chuyên khoa
+    description: |-
+      Chỉ ADMIN, kiểm tra quyền trước validation. Trim tên; không rỗng, tối đa 100 ký tự, unique không phân biệt hoa/thường trong Tag chưa xoá. Ghi audit CREATE_TAG.
+      Tên Tag bất biến (BR-17): không đổi tên, sửa hay merge. Tạo lại tên của Tag đã xoá tạo UUID mới, không gom content cũ. Danh sách Tag dùng GET /tags (API-SOC-11).
+    operationId: createTag
+    tags:
+    - Administration
+    - Tags
+    x-api-id: API-ADM-14
+    x-req: REQ-ADM-012
+    x-uc: UC-ADM-012
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/x-schemas/CreateTagRequest'
+          examples:
+            newTag:
+              value:
+                name: Tim mạch
+    responses:
+      '201':
+        description: Tag mới có thể được chọn khi tạo/sửa content.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/TagSummary
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: 1a6e17f5-d072-4bed-a5f4-d770b93c2a35
+                  name: Tim mạch
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tên thiếu, rỗng sau trim hoặc quá 100 ký tự.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              missingName:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: name
+                    code: REQUIRED
+                    message: Vui lòng nhập tên thẻ.
+              blankName:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: name
+                    code: BLANK
+                    message: Tên thẻ không được rỗng.
+              longName:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: name
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Tên thẻ tối đa 100 ký tự.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '400':
+        $ref: '#/x-responses/Malformed'
+      '409':
+        description: 409 — Tên Tag đang hoạt động đã tồn tại sau trim, so sánh không phân biệt hoa/thường.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              duplicateTag:
+                value:
+                  status: 409
+                  code: TAG_ALREADY_EXISTS
+                  message: Tên thẻ đã tồn tại. Vui lòng chọn tên khác.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+/admin/tags/{tagId}:
+  delete:
+    summary: Xoá thẻ khỏi danh mục có thể chọn
+    description: |-
+      Chỉ ADMIN; không có body. Xoá mềm Tag, ghi audit DELETE_TAG trong cùng giao dịch. Tag không xuất hiện trong danh sách chọn, Global Search hay bộ lọc.
+      Question/Article đã gắn Tag giữ nguyên liên kết và tên hiển thị, không nhãn đặc biệt; khi sửa có thể giữ Tag cũ, nếu gỡ thì không gắn lại Tag đã xoá. Không merge/chuyển liên kết. Xoá rồi tạo lại cùng tên vẫn là Tag mới UUID khác. Gọi lại sau khi xoá trả 404.
+    operationId: deleteTag
+    tags:
+    - Administration
+    - Tags
+    x-api-id: API-ADM-15
+    x-req: REQ-ADM-013
+    x-uc: UC-ADM-013
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/tagIdParam
+    responses:
+      '204':
+        description: Đã xoá Tag khỏi danh mục; không có response body và không đổi content đã gắn Tag.
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidTagId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: tagId
+                    code: INVALID_FORMAT
+                    message: Giá trị bộ lọc hoặc định danh không đúng định dạng.
+      '500':
+        $ref: '#/x-responses/Internal'
+      '404':
+        $ref: '#/x-responses/NotFound'
+/admin/dashboard:
+  get:
+    summary: Xem thống kê tổng quan tại thời điểm truy cập
+    description: |-
+      Chỉ ADMIN; không tham số, không bộ lọc thời gian hay xuất PDF/Excel. Trả Account theo role NORMAL_USER/VERIFIED_DOCTOR và trạng thái ACTIVE/SUSPENDED; loại ADMIN và DELETED. Tổng hoạt động chỉ tính ACTIVE, số SUSPENDED trả riêng để không cộng nhầm.
+      Chỉ đếm Question/Article ACTIVE; đếm Verification PENDING, Report PENDING/REVIEWING; kèm shortcut đến quản lý Account, Verification, Report, Tag. Không cập nhật dữ liệu, không tạo audit log cho thao tác xem.
+    operationId: getDashboardStats
+    tags:
+    - Administration
+    x-api-id: API-ADM-16
+    x-req: REQ-ADM-014
+    x-uc: UC-ADM-014
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Snapshot thống kê hiện tại; không chứa thông tin cá nhân.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/DashboardResponse'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  generatedAt: '2026-11-21T10:00:00Z'
+                  accounts:
+                    active:
+                      normalUsers: 120
+                      verifiedDoctors: 18
+                      total: 138
+                    suspended:
+                      normalUsers: 4
+                      verifiedDoctors: 1
+                      total: 5
+                  activeQuestions: 340
+                  activeArticles: 52
+                  pendingVerifications: 3
+                  reports:
+                    pending: 7
+                    reviewing: 2
+                  shortcuts:
+                    accounts: /admin/accounts
+                    verifications: /admin/verifications
+                    reports: /admin/reports
+                    tags: /admin/tags
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '500':
+        $ref: '#/x-responses/Internal'
+/admin/me:
+  get:
+    summary: Xem hồ sơ của chính tài khoản Admin đang đăng nhập
+    description: |-
+      Chỉ ADMIN; không tham số. Trả định danh và tên hiển thị để giao diện quản trị hiển thị sau khi đăng nhập hoặc làm mới phiên. GET /users/me không dùng cho Admin (REQ-USR-001), nên endpoint này tách riêng và chỉ đọc: Admin không sửa hồ sơ hay avatar. Không trả email, hash mật khẩu hay bí mật 2FA. Không tạo audit log cho thao tác xem.
+    operationId: getAdminProfile
+    tags:
+    - Administration
+    x-api-id: API-ADM-18
+    x-req: REQ-AUTH-003
+    x-uc: UC-AUTH-003
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Hồ sơ tối thiểu của Admin hiện tại.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/AdminProfile'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  id: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
+                  username: admin
+                  displayName: Quản trị MediQ
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '500':
+        $ref: '#/x-responses/Internal'
+/admin/audit-logs:
+  get:
+    summary: Tra cứu nhật ký kiểm toán bất biến
+    description: |-
+      Chỉ ADMIN. Phân trang offset, tối đa 20, createdAt giảm dần (ánh xạ audit_logs.created_at, id giảm dần để ổn định). Chỉ hỗ trợ page/size theo REQ-ADM-015; không thêm action/target/date filter chưa có trong SRS.
+      Mỗi phần tử chứa đầy đủ actor, action, target, timestamp và metadata để mở chi tiết tại client; không cần endpoint mới. Với Account DELETED chỉ trả mã nội bộ, actorUsername = null và metadata đã loại PII (BR-29). Audit append-only: không có sửa, ghi đè, xoá, xuất CSV/Excel/PDF; xem không tự ghi log.
+      Tái sử dụng AuditLogSummary của common.yaml; metadata luôn là object (ít nhất {}) theo CHECK jsonb_typeof(metadata) = object, không trả null. ActorUsername là projection JOIN accounts, không có cột snapshot và không UPDATE log để ẩn danh. Không xuất audit_logs.ip_address hoặc dữ liệu bí mật. Việc mask PII tại lúc ghi/serialize thuộc Service; trigger bất biến không tự lọc JSON.
+    operationId: listAuditLogs
+    tags:
+    - Administration
+    - Audit
+    x-api-id: API-ADM-17
+    x-req: REQ-ADM-015
+    x-uc: UC-ADM-015
+    x-roles:
+    - ADMIN
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/pageParam
+    - $ref: ../components/common.yaml#/components/parameters/sizeParam
+    responses:
+      '200':
+        description: Danh sách audit đầy đủ metadata, chỉ đọc, phân trang phẳng.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/AuditLogPage'
+            examples:
+              success:
+                summary: Ví dụ thành công
+                value:
+                  items:
+                  - id: a2512237-9c82-483c-9354-85d44ab7b0c3
+                    actorId: 569fa009-3846-4bdb-bb64-e75a645ea18d
+                    actorUsername: admin
+                    action: SUSPEND
+                    targetType: ACCOUNT
+                    targetId: 163a3108-5ebd-4a7a-9e67-1053ea08c9e5
+                    createdAt: '2026-11-21T10:00:00Z'
+                    metadata:
+                      days: 7
+                      suspendedUntil: '2026-11-28T10:00:00Z'
+                      reason: Liên tục đăng thông tin y tế sai lệch.
+                  page: 1
+                  size: 20
+                  totalItems: 1
+                  totalPages: 1
+      '401':
+        $ref: '#/x-responses/Unauthorized'
+      '403':
+        $ref: '#/x-responses/Forbidden'
+      '422':
+        description: 422 — Tham số không hợp lệ; chi tiết từng trường trong errors[].
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidPage:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: page
+                    code: OUT_OF_RANGE
+                    message: Trang phải là số nguyên từ 1 trở lên.
+              invalidSize:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: size
+                    code: OUT_OF_RANGE
+                    message: Kích thước trang phải từ 1 đến 20.
+      '500':
+        $ref: '#/x-responses/Internal'
+x-parameters:
+  reportId:
+    name: reportId
+    in: path
+    required: true
+    description: Định danh UUID của Report.
+    schema:
+      type: string
+      format: uuid
+x-responses:
+  Unauthorized:
+    description: 401 — Thiếu token, token không hợp lệ, hết hạn hoặc bị thu hồi. Account SUSPENDED/DELETED dùng
+      token cũ luôn nhận TOKEN_REVOKED.
+    content:
+      application/json:
+        schema:
+          $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+        examples:
+          unauthenticated:
+            value:
+              status: 401
+              code: UNAUTHENTICATED
+              message: Vui lòng đăng nhập để tiếp tục.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+          invalid:
+            value:
+              status: 401
+              code: TOKEN_INVALID
+              message: Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+          expired:
+            value:
+              status: 401
+              code: TOKEN_EXPIRED
+              message: Phiên đăng nhập đã hết hạn. Hãy làm mới phiên tối đa một lần.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+          revoked:
+            value:
+              status: 401
+              code: TOKEN_REVOKED
+              message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+  Forbidden:
+    description: 403 — Người gọi có token hợp lệ nhưng không có role ADMIN.
+    content:
+      application/json:
+        schema:
+          $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+        examples:
+          roleNotAllowed:
+            value:
+              status: 403
+              code: ROLE_NOT_ALLOWED
+              message: Chỉ quản trị viên được thực hiện thao tác này.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+  NotFound:
+    description: 404 — Định danh không tồn tại hoặc tài nguyên đã bị xoá; không tiết lộ dữ liệu đã DELETED.
+    content:
+      application/json:
+        schema:
+          $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+        examples:
+          notFound:
+            value:
+              status: 404
+              code: NOT_FOUND
+              message: Không tìm thấy tài nguyên yêu cầu hoặc tài nguyên đã bị xoá.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+  Validation:
+    description: 422 — UUID, enum, bộ lọc, page hoặc size không hợp lệ. Các lỗi trường nằm trong errors[]; page
+      bắt đầu từ 1, size từ 1 đến 20.
+    content:
+      application/json:
+        schema:
+          $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+        examples:
+          invalidId:
+            value:
+              status: 422
+              code: VALIDATION_FAILED
+              message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+              errors:
+              - field: id
+                code: INVALID_FORMAT
+                message: Định danh phải đúng định dạng UUID.
+          pageOutOfRange:
+            value:
+              status: 422
+              code: VALIDATION_FAILED
+              message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+              errors:
+              - field: page
+                code: OUT_OF_RANGE
+                message: Trang phải là số nguyên từ 1 trở lên.
+          sizeOutOfRange:
+            value:
+              status: 422
+              code: VALIDATION_FAILED
+              message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+              errors:
+              - field: size
+                code: OUT_OF_RANGE
+                message: Kích thước trang phải từ 1 đến 20.
+  Malformed:
+    description: 400 — Request sai cấu trúc JSON; lỗi trường nghiệp vụ dùng 422.
+    content:
+      application/json:
+        schema:
+          $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+        examples:
+          malformed:
+            value:
+              status: 400
+              code: MALFORMED_REQUEST
+              message: Yêu cầu sai cấu trúc JSON.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+  Internal:
+    description: 500 — Lỗi nội bộ. Giao dịch thay đổi trạng thái, hiệu ứng liên quan và audit log phải rollback
+      cùng nhau; không ghi thành công một phần.
+    content:
+      application/json:
+        schema:
+          $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+        examples:
+          internal:
+            value:
+              status: 500
+              code: INTERNAL_ERROR
+              message: Đã xảy ra lỗi nội bộ. Vui lòng thử lại sau.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+x-schemas:
+  ReportStatus:
+    type: string
+    enum:
+    - PENDING
+    - REVIEWING
+    - RESOLVED
+    - REJECTED
+    description: PENDING → REVIEWING → RESOLVED hoặc REJECTED; REJECTED → REVIEWING do Admin; RESOLVED cuối cùng.
+    x-db-source:
+    - reports.status
+    x-db-kind: persisted
+  ReportTargetType:
+    type: string
+    enum:
+    - QUESTION
+    - ARTICLE
+    - COMMENT
+    - ACCOUNT
+    x-db-source:
+    - reports.target_type
+    x-db-kind: persisted
+  ContentType:
+    type: string
+    enum:
+    - QUESTION
+    - ARTICLE
+    - COMMENT
+    x-db-kind: input
+    x-db-transform: Discriminator chọn bảng questions/articles/comments; không phải cột content_type chung.
+  SubmitReportRequest:
+    type: object
+    required:
+    - targetType
+    - targetId
+    - reason
+    additionalProperties: false
+    properties:
+      targetType:
+        $ref: '#/x-schemas/ReportTargetType'
+        x-db-source:
+        - reports.target_type
+        x-db-kind: input
+        x-db-transform: Service validate/trim trước INSERT; không cho client gửi status/reporter_id.
+      targetId:
+        type: string
+        format: uuid
+        x-db-source:
+        - reports.target_id
+        x-db-kind: input
+        x-db-transform: Service validate/trim trước INSERT; không cho client gửi status/reporter_id.
+      reason:
+        type: string
+        minLength: 1
+        maxLength: 1000
+        pattern: \S
+        description: Trim trước khi lưu; không rỗng sau trim; không tự đặt độ dài tối thiểu 10 ký tự.
+        x-db-source:
+        - reports.reason
+        x-db-kind: input
+        x-db-transform: Service validate/trim trước INSERT; không cho client gửi status/reporter_id.
+  ReportCreated:
+    type: object
+    required:
+    - id
+    - targetType
+    - targetId
+    - reason
+    - status
+    - createdAt
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - reports.id
+        x-db-kind: persisted
+      targetType:
+        $ref: '#/x-schemas/ReportTargetType'
+        x-db-source:
+        - reports.target_type
+        x-db-kind: persisted
+      targetId:
+        type: string
+        format: uuid
+        x-db-source:
+        - reports.target_id
+        x-db-kind: persisted
+      reason:
+        type: string
+        minLength: 1
+        maxLength: 1000
+        pattern: \S
+        x-db-source:
+        - reports.reason
+        x-db-kind: persisted
+      status:
+        type: string
+        const: PENDING
+        x-db-source:
+        - reports.status
+        x-db-kind: persisted
+      createdAt:
+        type: string
+        format: date-time
+        x-db-source:
+        - reports.created_at
+        x-db-kind: persisted
+    x-db-kind: derived
+  ReportSummary:
+    type: object
+    description: Reporter đã DELETED dùng tên Deleted MediQ user, username ẩn danh, không PII lịch sử. targetExcerpt
+      được tính từ target hiện tại, không có cột snapshot.
+    required:
+    - id
+    - targetType
+    - targetId
+    - targetExcerpt
+    - reason
+    - reporter
+    - createdAt
+    - status
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - reports.id
+        x-db-kind: persisted
+      targetType:
+        $ref: '#/x-schemas/ReportTargetType'
+        x-db-source:
+        - reports.target_type
+        x-db-kind: persisted
+      targetId:
+        type: string
+        format: uuid
+        x-db-source:
+        - reports.target_id
+        x-db-kind: persisted
+      targetExcerpt:
+        type:
+        - string
+        - 'null'
+        description: null khi target/root DELETED; không giữ bản sao nội dung bị gỡ.
+        x-db-source:
+        - reports.target_type
+        - reports.target_id
+        - questions.title
+        - articles.title
+        - comments.content
+        - accounts.display_name
+        x-db-kind: derived
+        x-db-transform: JOIN đa hình; lấy đoạn trích từ target hiện tại còn ACTIVE; null nếu target/root DELETED.
+          Không lưu bản sao văn bản đã gỡ.
+      reason:
+        type: string
+        minLength: 1
+        maxLength: 1000
+        pattern: \S
+        x-db-source:
+        - reports.reason
+        x-db-kind: persisted
+      reporter:
+        $ref: ../components/common.yaml#/components/schemas/AuthorSummary
+        x-db-source:
+        - reports.reporter_id
+        - accounts.id
+        x-db-kind: derived
+        x-db-transform: JOIN accounts; áp dụng projection AuthorSummary và ẩn danh BR-29; chỉ Admin thấy Reporter.
+      createdAt:
+        type: string
+        format: date-time
+        x-db-source:
+        - reports.created_at
+        x-db-kind: persisted
+      status:
+        $ref: '#/x-schemas/ReportStatus'
+        x-db-source:
+        - reports.status
+        x-db-kind: persisted
+    x-db-kind: derived
+  ReportHistoryEntry:
+    type: object
+    description: Projection, không có bảng report_history. Mốc đầu từ reports.created_at/reporter_id với PENDING;
+      các mốc sau từ audit_logs target_type REPORT/target_id reportId, created_at/actor_id và action/metadata.toStatus.
+      REPORT_REVIEW_STARTED/REPORT_REOPENED → REVIEWING, REPORT_REJECTED → REJECTED, REPORT_RESOLVED → RESOLVED;
+      không gộp các chu kỳ lặp. Service phải ghi đủ sự kiện tự giải quyết; SQL hiện không tự tạo các event này.
+    required:
+    - status
+    - changedAt
+    - actorId
+    properties:
+      status:
+        $ref: '#/x-schemas/ReportStatus'
+        x-db-source:
+        - reports.status
+        - audit_logs.action
+        - audit_logs.metadata
+        x-db-kind: derived
+        x-db-transform: Mốc đầu PENDING; ánh xạ REPORT_REVIEW_STARTED/REPORT_REOPENED→REVIEWING, REPORT_REJECTED→REJECTED,
+          REPORT_RESOLVED→RESOLVED; ưu tiên metadata.toStatus đã kiểm tra hợp lệ; giữ từng chu kỳ.
+      changedAt:
+        type: string
+        format: date-time
+        x-db-source:
+        - reports.created_at
+        - audit_logs.created_at
+        x-db-kind: derived
+        x-db-transform: Mốc đầu created_at; mốc sau audit_logs.created_at. Sắp tăng theo created_at/id, không lấy reviewed_at
+          làm toàn bộ lịch sử.
+      actorId:
+        type:
+        - string
+        - 'null'
+        format: uuid
+        description: Mã nội bộ tác nhân; null khi hệ thống thực hiện.
+        x-db-source:
+        - reports.reporter_id
+        - audit_logs.actor_id
+        x-db-kind: derived
+        x-db-transform: Mốc đầu Reporter; mốc sau actor_id UUID nội bộ, null cho tác vụ hệ thống; không xuất PII
+          snapshot.
+  ReportTargetDetail:
+    description: Các nhánh đầy đủ theo loại và trạng thái target. Mỗi nhánh khai báo toàn bộ trường, tránh phụ thuộc
+      vào đánh giá if/then qua các nhánh allOf. DELETED luôn che nội dung và PII; ACCOUNT trả hồ sơ quản trị, COMMENT
+      trả ngữ cảnh root.
+    oneOf:
+    - $ref: '#/x-schemas/DeletedReportTarget'
+    - $ref: '#/x-schemas/AccountReportTarget'
+    - $ref: '#/x-schemas/RootContentReportTarget'
+    - $ref: '#/x-schemas/CommentReportTarget'
+  DeletedReportTarget:
+    type: object
+    description: Chỉ giữ định danh nội bộ và trạng thái; không trả văn bản, tác giả, hồ sơ hay ngữ cảnh đã bị xoá.
+    additionalProperties: false
+    required:
+    - id
+    - targetType
+    - status
+    - title
+    - body
+    - author
+    - rootType
+    - rootId
+    - account
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - reports.target_id
+        x-db-kind: derived
+        x-db-transform: Định danh target được chọn theo reports.target_type; giữ UUID khi target DELETED.
+      targetType:
+        $ref: '#/x-schemas/ReportTargetType'
+        x-db-source:
+        - reports.target_type
+        x-db-kind: persisted
+      status:
+        type: string
+        const: DELETED
+        x-db-source:
+        - accounts.status
+        - questions.status
+        - articles.status
+        - comments.status
+        x-db-kind: derived
+        x-db-transform: Trạng thái target sau kiểm tra root; DELETED che dữ liệu, tài khoản chỉ ACTIVE/SUSPENDED
+          nếu được trả hồ sơ.
+      title:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      body:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      author:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      rootType:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      rootId:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      account:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+  AccountReportTarget:
+    type: object
+    description: Account chưa DELETED; hồ sơ chỉ dành cho Admin, status khớp account.status.
+    additionalProperties: false
+    required:
+    - id
+    - targetType
+    - status
+    - title
+    - body
+    - author
+    - rootType
+    - rootId
+    - account
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - accounts.id
+        x-db-kind: derived
+        x-db-transform: Định danh target được chọn theo reports.target_type; giữ UUID khi target DELETED.
+      targetType:
+        type: string
+        const: ACCOUNT
+        x-db-source:
+        - reports.target_type
+        x-db-kind: persisted
+      status:
+        type: string
+        enum:
+        - ACTIVE
+        - SUSPENDED
+        x-db-source:
+        - accounts.status
+        x-db-kind: derived
+        x-db-transform: Trạng thái target sau kiểm tra root; DELETED che dữ liệu, tài khoản chỉ ACTIVE/SUSPENDED
+          nếu được trả hồ sơ.
+      title:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      body:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      author:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      rootType:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      rootId:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      account:
+        $ref: '#/x-schemas/AdminAccountDetail'
+        x-db-source:
+        - accounts.id
+        x-db-kind: derived
+        x-db-transform: JOIN hồ sơ AdminAccountDetail theo target_id; cùng status với target; không trả credentials.
+  RootContentReportTarget:
+    type: object
+    description: Question hoặc Article ACTIVE; không có root cha hay hồ sơ Account ở nhánh này.
+    additionalProperties: false
+    required:
+    - id
+    - targetType
+    - status
+    - title
+    - body
+    - author
+    - rootType
+    - rootId
+    - account
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - questions.id
+        - articles.id
+        x-db-kind: derived
+        x-db-transform: Định danh target được chọn theo reports.target_type; giữ UUID khi target DELETED.
+      targetType:
+        type: string
+        enum:
+        - QUESTION
+        - ARTICLE
+        x-db-source:
+        - reports.target_type
+        x-db-kind: persisted
+      status:
+        type: string
+        const: ACTIVE
+        x-db-source:
+        - questions.status
+        - articles.status
+        x-db-kind: derived
+        x-db-transform: Trạng thái target sau kiểm tra root; DELETED che dữ liệu, tài khoản chỉ ACTIVE/SUSPENDED
+          nếu được trả hồ sơ.
+      title:
+        type: string
+        minLength: 1
+        maxLength: 300
+        x-db-source:
+        - questions.title
+        - articles.title
+        x-db-kind: derived
+        x-db-transform: Alias theo loại target; tối đa 300 ký tự.
+      body:
+        type: string
+        minLength: 1
+        maxLength: 50000
+        description: Question lấy questions.body tối đa 10.000 ký tự; Article lấy articles.body tối đa 50.000 ký
+          tự.
+        x-db-source:
+        - questions.body
+        - articles.body
+        x-db-kind: derived
+        x-db-transform: Alias theo loại target; QUESTION≤10000, ARTICLE≤50000.
+      author:
+        $ref: ../components/common.yaml#/components/schemas/AuthorSummary
+        x-db-source:
+        - questions.author_id
+        - articles.author_id
+        - accounts.id
+        x-db-kind: derived
+        x-db-transform: JOIN accounts và projection AuthorSummary; dùng danh tính đã ẩn danh nếu tác giả DELETED.
+      rootType:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      rootId:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      account:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+    allOf:
+    - oneOf:
+      - required:
+        - targetType
+        properties:
+          targetType:
+            const: QUESTION
+          body:
+            maxLength: 10000
+      - required:
+        - targetType
+        properties:
+          targetType:
+            const: ARTICLE
+  CommentReportTarget:
+    type: object
+    description: Comment ACTIVE thuộc root ACTIVE; rootType/rootId cung cấp ngữ cảnh thảo luận.
+    additionalProperties: false
+    required:
+    - id
+    - targetType
+    - status
+    - title
+    - body
+    - author
+    - rootType
+    - rootId
+    - account
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - comments.id
+        x-db-kind: derived
+        x-db-transform: Định danh target được chọn theo reports.target_type; giữ UUID khi target DELETED.
+      targetType:
+        type: string
+        const: COMMENT
+        x-db-source:
+        - reports.target_type
+        x-db-kind: persisted
+      status:
+        type: string
+        const: ACTIVE
+        x-db-source:
+        - comments.status
+        x-db-kind: derived
+        x-db-transform: Trạng thái target sau kiểm tra root; DELETED che dữ liệu, tài khoản chỉ ACTIVE/SUSPENDED
+          nếu được trả hồ sơ.
+      title:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+      body:
+        type: string
+        minLength: 1
+        maxLength: 2000
+        description: Alias DTO body của comments.content; không có cột comments.body.
+        x-db-source:
+        - comments.content
+        x-db-kind: derived
+        x-db-transform: Alias DTO body ← comments.content; không có comments.body.
+      author:
+        $ref: ../components/common.yaml#/components/schemas/AuthorSummary
+        x-db-source:
+        - comments.author_id
+        - accounts.id
+        x-db-kind: derived
+        x-db-transform: JOIN accounts và projection AuthorSummary; dùng danh tính đã ẩn danh nếu tác giả DELETED.
+      rootType:
+        type: string
+        enum:
+        - QUESTION
+        - ARTICLE
+        x-db-source:
+        - comments.root_type
+        x-db-kind: derived
+        x-db-transform: Cột GENERATED từ question_id/article_id; không nhận từ client.
+      rootId:
+        type: string
+        format: uuid
+        x-db-source:
+        - comments.root_id
+        x-db-kind: derived
+        x-db-transform: Cột GENERATED COALESCE(question_id,article_id); không nhận từ client.
+      account:
+        type: 'null'
+        x-db-kind: protocol
+        x-db-transform: 'Null theo nhánh DTO; không phải cột persisted. Với DELETED: bắt buộc che nội dung/PII/ngữ
+          cảnh.'
+  ReportDetail:
+    description: Projection quản trị; updatedAt không null nhờ COALESCE, history dựng từ sự kiện đã lưu và không
+      bỏ chu kỳ reopen/reject.
+    allOf:
+    - $ref: '#/x-schemas/ReportSummary'
+    - type: object
+      required:
+      - updatedAt
+      - history
+      - target
+      properties:
+        updatedAt:
+          type: string
+          format: date-time
+          description: COALESCE(reports.updated_at, reports.created_at); updated_at có thể null khi mới INSERT.
+          x-db-source:
+          - reports.updated_at
+          - reports.created_at
+          x-db-kind: derived
+          x-db-transform: COALESCE(updated_at,created_at); updated_at nullable khi mới INSERT nhưng DTO bắt buộc
+            date-time.
+        history:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/x-schemas/ReportHistoryEntry'
+          x-db-source:
+          - reports.id
+          - reports.created_at
+          - reports.reporter_id
+          - audit_logs.target_type
+          - audit_logs.target_id
+          - audit_logs.action
+          - audit_logs.created_at
+          - audit_logs.actor_id
+          - audit_logs.metadata
+          x-db-kind: derived
+          x-db-transform: Mốc PENDING từ reports; các sự kiện audit target_type=REPORT,target_id=report.id; giữ
+            đủ reject/reopen, kể cả giải quyết tự động. Không có report_history.
+        target:
+          $ref: '#/x-schemas/ReportTargetDetail'
+          x-db-source:
+          - reports.target_type
+          - reports.target_id
+          x-db-kind: derived
+          x-db-transform: JOIN đa hình và chọn đúng nhánh ReportTargetDetail; không thêm bảng target chung.
+    x-db-kind: derived
+  ReportTransitionResponse:
+    type: object
+    required:
+    - id
+    - status
+    - updatedAt
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - reports.id
+        x-db-kind: persisted
+      status:
+        type: string
+        enum:
+        - REVIEWING
+        - RESOLVED
+        - REJECTED
+        x-db-source:
+        - reports.status
+        x-db-kind: persisted
+      updatedAt:
+        type: string
+        format: date-time
+        x-db-source:
+        - reports.updated_at
+        x-db-kind: persisted
+    x-db-kind: derived
+  ReportPage:
+    description: Phân trang phẳng items/page/size/totalItems/totalPages; page bắt đầu từ 1 theo SRS 3.1.4.3.
+    allOf:
+    - $ref: ../components/common.yaml#/components/schemas/PaginationResponse
+    - type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/x-schemas/ReportSummary'
+          maxItems: 20
+          x-db-source:
+          - reports.id
+          x-db-kind: derived
+          x-db-transform: SELECT danh sách theo giới hạn/offset và policy, dùng shared PaginationResponse; schema
+            item cụ thể, tối đa20.
+  ReportedImagesResponse:
+    type: object
+    description: Không phân trang; chỉ CONFIRMED của một content ACTIVE; ACCOUNT/no image trả [].
+    required:
+    - images
+    properties:
+      images:
+        type: array
+        items:
+          $ref: ../components/common.yaml#/components/schemas/ImageInfo
+        maxItems: 20
+        x-db-source:
+        - images.id
+        - images.owner_type
+        - images.owner_id
+        - images.status
+        x-db-kind: derived
+        x-db-transform: Chỉ CONFIRMED thuộc đúng target/root ACTIVE, không phân trang; ACCOUNT→[]; giới hạn5/20/3
+          theo loại.
+    x-db-kind: derived
+  ContentRemovalRequest:
+    type: object
+    required:
+    - contentType
+    - contentId
+    additionalProperties: false
+    properties:
+      contentType:
+        $ref: '#/x-schemas/ContentType'
+        x-db-kind: input
+        x-db-transform: Discriminator chọn questions/articles/comments, không lưu cột content_type chung.
+      contentId:
+        type: string
+        format: uuid
+        x-db-source:
+        - questions.id
+        - articles.id
+        - comments.id
+        x-db-kind: input
+        x-db-transform: Tra target ACTIVE bằng UUID; khoá root trước; không nhận ACCOUNT.
+      reason:
+        type: string
+        maxLength: 1000
+        description: Tuỳ chọn, lưu trong metadata audit CONTENT_REMOVED.
+        x-db-source:
+        - audit_logs.metadata
+        x-db-kind: input
+        x-db-transform: Lưu đầy đủ tại metadata.reason của CONTENT_REMOVED. Không nhét văn bản vào delete_reason
+          VARCHAR24 enum.
+    x-db-kind: input
+  ContentRemovalResponse:
+    type: object
+    required:
+    - contentType
+    - contentId
+    - status
+    - deletedAt
+    properties:
+      contentType:
+        $ref: '#/x-schemas/ContentType'
+        x-db-kind: protocol
+        x-db-transform: Echo discriminator đã validate của request; không phải cột trong bảng content.
+      contentId:
+        type: string
+        format: uuid
+        x-db-source:
+        - questions.id
+        - articles.id
+        - comments.id
+        x-db-kind: derived
+        x-db-transform: ID của hàng gỡ trực tiếp; tuỳ discriminator, không phải ID của Comment cascade.
+      status:
+        type: string
+        const: DELETED
+        x-db-source:
+        - questions.status
+        - articles.status
+        - comments.status
+        x-db-kind: derived
+        x-db-transform: Sau UPDATE status=DELETED; trigger đồng bộ deleted_at/delete_reason và cascade.
+      deletedAt:
+        type: string
+        format: date-time
+        x-db-source:
+        - questions.deleted_at
+        - articles.deleted_at
+        - comments.deleted_at
+        x-db-kind: derived
+        x-db-transform: Thời điểm xoá hàng trực tiếp; cascade áp dụng cùng mốc cho các hàng mới bị xoá, không ghi
+          đè mốc hàng đã xoá trước.
+    x-db-kind: derived
+  AdminAccountSummary:
+    type: object
+    required:
+    - id
+    - displayName
+    - username
+    - role
+    - status
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - accounts.id
+        x-db-kind: persisted
+      displayName:
+        type: string
+        minLength: 3
+        maxLength: 100
+        x-db-source:
+        - accounts.display_name
+        x-db-kind: persisted
+      username:
+        type: string
+        minLength: 3
+        maxLength: 50
+        pattern: ^[a-z0-9._-]{3,50}$
+        x-db-source:
+        - accounts.username
+        x-db-kind: persisted
+      role:
+        type: string
+        enum:
+        - NORMAL_USER
+        - VERIFIED_DOCTOR
+        - ADMIN
+        x-db-source:
+        - accounts.role
+        x-db-kind: persisted
+      status:
+        type: string
+        enum:
+        - ACTIVE
+        - SUSPENDED
+        x-db-source:
+        - accounts.status
+        x-db-kind: persisted
+    x-db-kind: derived
+  AdminAccountDetail:
+    description: >-
+      Hồ sơ quản trị chưa DELETED. suspensionReason null khi ACTIVE; khi SUSPENDED đọc accounts.suspension_reason
+      (tối đa 1.000 ký tự), null nếu kỳ đình chỉ hiện tại không nhập lý do. Trigger xoá cột này khi mở đình chỉ.
+    allOf:
+    - $ref: '#/x-schemas/AdminAccountSummary'
+    - type: object
+      required:
+      - email
+      - createdAt
+      - suspendedUntil
+      - suspensionReason
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          x-db-source:
+          - accounts.email
+          x-db-kind: persisted
+        createdAt:
+          type: string
+          format: date-time
+          x-db-source:
+          - accounts.created_at
+          x-db-kind: persisted
+        suspendedUntil:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          x-db-source:
+          - accounts.suspended_until
+          x-db-kind: persisted
+        suspensionReason:
+          type: [string, 'null']
+          maxLength: 1000
+          description: >-
+            Lý do đình chỉ của kỳ hiện tại, tối đa 1.000 ký tự.
+            null khi ACTIVE hoặc kỳ hiện tại không nhập lý do.
+          x-db-source: [accounts.suspension_reason]
+          x-db-kind: persisted
+          x-db-transform: >-
+            Nếu accounts.status khác SUSPENDED trả null. Nếu SUSPENDED trả accounts.suspension_reason
+            (VARCHAR(1000), NULL khi không nhập lý do). Cột bị xoá khi mở đình chỉ.
+    x-db-kind: derived
+  AccountPage:
+    description: Chỉ Account chưa DELETED, gồm ADMIN; page bắt đầu từ 1.
+    allOf:
+    - $ref: ../components/common.yaml#/components/schemas/PaginationResponse
+    - type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/x-schemas/AdminAccountSummary'
+          maxItems: 20
+          x-db-source:
+          - accounts.id
+          x-db-kind: derived
+          x-db-transform: SELECT danh sách theo giới hạn/offset và policy, dùng shared PaginationResponse; schema
+            item cụ thể, tối đa20.
+  SuspendAccountRequest:
+    type: object
+    required:
+    - days
+    additionalProperties: false
+    properties:
+      days:
+        type:
+        - integer
+        - 'null'
+        minimum: 1
+        maximum: 365
+        description: Bắt buộc hiện diện. 1..365 ngày hoặc null nếu Admin chọn vô thời hạn; bỏ trường là REQUIRED.
+        x-db-source:
+        - accounts.suspended_until
+        x-db-kind: input
+        x-db-transform: Tính từ thời điểm server + số ngày1..365; null là lựa chọn vô thời hạn rõ ràng; bắt buộc
+          field. Không có cột days.
+      reason:
+        type: string
+        maxLength: 1000
+        description: >-
+          Tuỳ chọn theo SRS, tối đa 1.000 ký tự; lưu vào accounts.suspension_reason (VARCHAR(1000)) và
+          audit_logs.metadata.reason của audit SUSPEND trong cùng giao dịch.
+        x-db-source:
+        - accounts.suspension_reason
+        - audit_logs.metadata
+        x-db-kind: input
+        x-db-transform: >-
+          Ghi nguyên chuỗi đã trim vào accounts.suspension_reason; cùng giá trị vào metadata.reason của audit
+          SUSPEND (NFR-07.1). Không truncate.
+    x-db-kind: input
+  SuspendedAccountResponse:
+    type: object
+    required:
+    - id
+    - status
+    - suspendedUntil
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - accounts.id
+        x-db-kind: persisted
+      status:
+        type: string
+        const: SUSPENDED
+        x-db-source:
+        - accounts.status
+        x-db-kind: persisted
+      suspendedUntil:
+        type:
+        - string
+        - 'null'
+        format: date-time
+        x-db-source:
+        - accounts.suspended_until
+        x-db-kind: persisted
+    x-db-kind: derived
+  UnsuspendedAccountResponse:
+    type: object
+    required:
+    - id
+    - status
+    - suspendedUntil
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-source:
+        - accounts.id
+        x-db-kind: persisted
+      status:
+        type: string
+        const: ACTIVE
+        x-db-source:
+        - accounts.status
+        x-db-kind: persisted
+      suspendedUntil:
+        type: 'null'
+        x-db-source:
+        - accounts.suspended_until
+        x-db-kind: persisted
+    x-db-kind: derived
+  CreateTagRequest:
+    type: object
+    required:
+    - name
+    additionalProperties: false
+    properties:
+      name:
+        type: string
+        minLength: 1
+        maxLength: 100
+        pattern: \S
+        description: Trim; unique không phân biệt hoa/thường trong số Tag chưa xoá. Tên bất biến.
+        x-db-source:
+        - tags.name
+        x-db-kind: input
+        x-db-transform: Trim trước INSERT; nonblank1..100; uq_tags_name_active lower(name) WHERE deleted_at IS NULL;
+          không sửa/merge.
+    x-db-kind: input
+  AccountRoleCounts:
+    type: object
+    description: Không gồm ADMIN; total = normalUsers + verifiedDoctors trong đúng nhóm trạng thái.
+    required:
+    - normalUsers
+    - verifiedDoctors
+    - total
+    properties:
+      normalUsers:
+        type: integer
+        minimum: 0
+        x-db-source:
+        - accounts.id
+        - accounts.role
+        - accounts.status
+        - accounts.deleted_at
+        x-db-kind: derived
+        x-db-transform: COUNT theo nhóm trạng thái ACTIVE/SUSPENDED và role NORMAL_USER/VERIFIED_DOCTOR; không ADMIN/DELETED;
+          total là tổng2 role.
+      verifiedDoctors:
+        type: integer
+        minimum: 0
+        x-db-source:
+        - accounts.id
+        - accounts.role
+        - accounts.status
+        - accounts.deleted_at
+        x-db-kind: derived
+        x-db-transform: COUNT theo nhóm trạng thái ACTIVE/SUSPENDED và role NORMAL_USER/VERIFIED_DOCTOR; không ADMIN/DELETED;
+          total là tổng2 role.
+      total:
+        type: integer
+        minimum: 0
+        x-db-source:
+        - accounts.id
+        - accounts.role
+        - accounts.status
+        - accounts.deleted_at
+        x-db-kind: derived
+        x-db-transform: COUNT theo nhóm trạng thái ACTIVE/SUSPENDED và role NORMAL_USER/VERIFIED_DOCTOR; không ADMIN/DELETED;
+          total là tổng2 role.
+  AdminProfile:
+    type: object
+    required:
+    - id
+    - username
+    - displayName
+    properties:
+      id:
+        type: string
+        format: uuid
+      username:
+        type: string
+      displayName:
+        type: string
+  DashboardResponse:
+    type: object
+    required:
+    - generatedAt
+    - accounts
+    - activeQuestions
+    - activeArticles
+    - pendingVerifications
+    - reports
+    - shortcuts
+    properties:
+      generatedAt:
+        type: string
+        format: date-time
+        x-db-kind: protocol
+        x-db-transform: Đồng hồ server tại thời điểm snapshot; không cột generated_at/bảng dashboard.
+      accounts:
+        type: object
+        required:
+        - active
+        - suspended
+        properties:
+          active:
+            $ref: '#/x-schemas/AccountRoleCounts'
+          suspended:
+            $ref: '#/x-schemas/AccountRoleCounts'
+        x-db-source:
+        - accounts.id
+        - accounts.role
+        - accounts.status
+        - accounts.deleted_at
+        x-db-kind: derived
+        x-db-transform: Hai nhóm active/suspended, mỗi nhóm có counts theo AccountRoleCounts.
+      activeQuestions:
+        type: integer
+        minimum: 0
+        x-db-source:
+        - questions.id
+        - questions.status
+        - questions.deleted_at
+        x-db-kind: derived
+        x-db-transform: COUNT WHERE status=ACTIVE AND deleted_at IS NULL.
+      activeArticles:
+        type: integer
+        minimum: 0
+        x-db-source:
+        - articles.id
+        - articles.status
+        - articles.deleted_at
+        x-db-kind: derived
+        x-db-transform: COUNT WHERE status=ACTIVE AND deleted_at IS NULL.
+      pendingVerifications:
+        type: integer
+        minimum: 0
+        x-db-source:
+        - doctor_verifications.id
+        - doctor_verifications.status
+        x-db-kind: derived
+        x-db-transform: COUNT WHERE status=PENDING.
+      reports:
+        type: object
+        required:
+        - pending
+        - reviewing
+        properties:
+          pending:
+            type: integer
+            minimum: 0
+          reviewing:
+            type: integer
+            minimum: 0
+        x-db-source:
+        - reports.id
+        - reports.status
+        x-db-kind: derived
+        x-db-transform: COUNT riêng status=PENDING và status=REVIEWING.
+      shortcuts:
+        type: object
+        required:
+        - accounts
+        - verifications
+        - reports
+        - tags
+        properties:
+          accounts:
+            type: string
+            format: uri-reference
+          verifications:
+            type: string
+            format: uri-reference
+          reports:
+            type: string
+            format: uri-reference
+          tags:
+            type: string
+            format: uri-reference
+        x-db-kind: protocol
+        x-db-transform: Hằng URI-reference /admin/accounts,/admin/verifications,/admin/reports,/admin/tags; không
+          dữ liệu persisted.
+    x-db-kind: derived
+  AuditLogPage:
+    description: Nhật ký đầy đủ metadata, chỉ đọc; mới nhất trước; page từ 1; tái sử dụng AuditLogSummary và PaginationResponse
+      từ common.yaml.
+    allOf:
+    - $ref: ../components/common.yaml#/components/schemas/PaginationResponse
+    - type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: ../components/common.yaml#/components/schemas/AuditLogSummary
+          maxItems: 20
+          x-db-source:
+          - audit_logs.id
+          x-db-kind: derived
+          x-db-transform: SELECT danh sách theo giới hạn/offset và policy, dùng shared PaginationResponse; schema
+            item cụ thể, tối đa20.

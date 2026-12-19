@@ -1,0 +1,1878 @@
+# =============================================================================
+# Dự án: MediQ — Mạng xã hội Hỏi & Đáp Y tế
+# Phân hệ: API Specification — Content & Media Management (SOC)
+# File: 04-API-Specification/paths/content.yaml
+#
+# Phạm vi: 13 endpoints (API-SOC-01..11, API-SOC-17, API-SOC-24)
+# Tiêu chuẩn: OpenAPI 3.1.0, JSON camelCase, RFC 7807, SRS 3.1.3 & 3.1.4, SD-SOC-01..02
+# =============================================================================
+
+/questions:
+  get:
+    summary: Lấy danh sách câu hỏi cộng đồng (Feed) có phân trang cursor-based
+    description: |
+      Trả về danh sách các câu hỏi y tế đang ở trạng thái `ACTIVE`, sắp xếp theo `createdAt` giảm dần (mới nhất trước) và phân trang cursor-based tối đa 20 phần tử/trang (`NFR-01.3`, `SRS 3.1.4.3`).
+      Hỗ trợ lọc theo một thẻ chuyên khoa (`tagId`). Nhãn `author.verifiedDoctor` được suy diễn động tại thời điểm truy vấn (`BR-05`); tác giả đã xóa tài khoản hiển thị là `"Deleted MediQ user"` (`BR-26`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+      - Không có `Question` nào ở trạng thái `DELETED` trong kết quả (`BR-11`).
+    operationId: listQuestions
+    tags:
+      - Questions
+    x-api-id: API-SOC-04
+    x-req:
+      - REQ-SOC-004
+      - REQ-SOC-019
+    x-uc:
+      - UC-SOC-004
+      - UC-SOC-019
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/cursorParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+      - name: tagId
+        in: query
+        required: false
+        description: "Lọc câu hỏi theo UUID của thẻ chuyên khoa (Tag) gắn kèm"
+        schema:
+          type: string
+          format: uuid
+          example: "b8f72922-38e5-4a62-a567-93e506929c41"
+    responses:
+      '200':
+        description: "Lấy danh sách câu hỏi thành công (mảng rỗng nếu không có dữ liệu)"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/CursorPaginationResponse'
+              type: object
+              required:
+                - items
+                - size
+                - nextCursor
+                - hasMore
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  description: "Danh sách tóm tắt các câu hỏi ACTIVE theo thứ tự createdAt giảm dần"
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - id
+                      - title
+                      - excerpt
+                      - author
+                      - tags
+                      - thumbnailUrl
+                      - commentCount
+                      - edited
+                      - bookmarked
+                      - createdAt
+                      - updatedAt
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                      title:
+                        type: string
+                        maxLength: 300
+                        example: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ có phải dấu hiệu viêm ruột thừa?"
+                      excerpt:
+                        type: string
+                        description: "Đoạn trích ngắn của nội dung không chứa định dạng Markdown"
+                        example: "Em năm nay 24 tuổi, từ tối qua bắt đầu đau âm ỉ vùng quanh rốn rồi lan xuống hố chậu phải..."
+                      author:
+                        $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                      tags:
+                        type: array
+                        items:
+                          $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                      thumbnailUrl:
+                        type: ["string", "null"]
+                        format: uri
+                        description: "URL ảnh thu nhỏ (thumbnail) của ảnh đầu tiên nếu câu hỏi có ảnh đính kèm; null nếu không có ảnh"
+                        example: "https://media.mediq.health/images/thumbnail/d3e4f5a6.webp"
+                      commentCount:
+                        type: integer
+                        minimum: 0
+                        description: "Tổng số bình luận ACTIVE thuộc câu hỏi (mọi cấp)"
+                        example: 4
+                      edited:
+                        type: boolean
+                        description: "true nếu câu hỏi đã từng được tác giả chỉnh sửa ít nhất 1 lần"
+                        example: false
+                      bookmarked:
+                        type: boolean
+                        description: "true nếu người dùng hiện tại đã lưu (Bookmark) câu hỏi này"
+                        example: true
+                      createdAt:
+                        type: string
+                        format: date-time
+                        example: "2026-11-21T08:30:00Z"
+                      updatedAt:
+                        type: ["string", "null"]
+                        format: date-time
+                        example: null
+            examples:
+              questionFeed:
+                summary: "Trang danh sách câu hỏi cộng đồng"
+                value:
+                  items:
+                    - id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                      title: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ có phải dấu hiệu viêm ruột thừa?"
+                      excerpt: "Em năm nay 24 tuổi, từ tối qua bắt đầu đau âm ỉ vùng quanh rốn rồi lan xuống hố chậu phải..."
+                      author:
+                        id: "c4d5e6f7-a8b9-4c1d-8e3f-4a5b6c7d8e9f"
+                        username: "nguyenvanminh"
+                        displayName: "Nguyễn Văn Minh"
+                        avatarUrl: null
+                        verifiedDoctor: false
+                      tags:
+                        - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                          name: "Ngoại tiêu hóa"
+                      thumbnailUrl: "https://media.mediq.health/images/thumbnail/d3e4f5a6.webp"
+                      commentCount: 4
+                      edited: false
+                      bookmarked: true
+                      createdAt: "2026-11-21T08:30:00Z"
+                      updatedAt: null
+                  size: 20
+                  nextCursor: null
+                  hasMore: false
+                  totalItems: 1
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  post:
+    summary: Đặt câu hỏi y tế mới (kèm Tag và tối đa 5 ảnh đính kèm)
+    description: |
+      Tạo mới một câu hỏi sức khỏe ở trạng thái `ACTIVE`, gắn tối thiểu 1 thẻ chuyên khoa đang tồn tại (`BR-17`) và tùy chọn đính kèm tối đa 5 hình ảnh (`NFR-06.13`, `NFR-06.15`).
+      - Server tự động `trim` khoảng trắng đầu/cuối của `title` và `body` trước khi kiểm tra (`NFR-06.3`).
+      - Trong cùng giao dịch CSDL (atomic transaction), toàn bộ `imageIds` phải ở trạng thái `PENDING` và thuộc chính người gọi, sau đó được chuyển sang `CONFIRMED` (`NFR-06.14`, `BR-10`, `SD-SOC-01`), đồng thời lưu bản chụp `Revision` số 1 (`03-Content-Image.md`).
+      - Câu hỏi không hỗ trợ Upvote/Downvote trực tiếp (`BR-18`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: createQuestion
+    tags:
+      - Questions
+    x-api-id: API-SOC-01
+    x-req:
+      - REQ-SOC-001
+      - REQ-SOC-021
+    x-uc:
+      - UC-SOC-001
+      - UC-SOC-021
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - title
+              - body
+              - tagIds
+            properties:
+              title:
+                type: string
+                minLength: 1
+                maxLength: 300
+                pattern: '\S'
+                description: "Tiêu đề câu hỏi sức khỏe (bắt buộc, không rỗng sau trim, tối đa 300 ký tự theo NFR-06.13)"
+                example: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ có phải dấu hiệu viêm ruột thừa?"
+              body:
+                type: string
+                minLength: 1
+                maxLength: 10000
+                pattern: '\S'
+                description: "Nội dung chi tiết câu hỏi dạng văn bản/Markdown (bắt buộc, không rỗng sau trim, tối đa 10.000 ký tự)"
+                example: "Em năm nay 24 tuổi, từ tối qua bắt đầu đau âm ỉ quanh rốn rồi sáng nay đau khu trú ở hố chậu phải, sốt 37.8 độ C. Xin hỏi bác sĩ em có cần đi cấp cứu ngay không?"
+              tagIds:
+                type: array
+                minItems: 1
+                maxItems: 5
+                uniqueItems: true
+                description: "Danh sách UUID các Tag đang tồn tại (bắt buộc chọn 1..5 Tag; không cho tạo Tag mới tại đây theo BR-17)"
+                items:
+                  type: string
+                  format: uuid
+                example:
+                  - "b8f72922-38e5-4a62-a567-93e506929c41"
+              imageIds:
+                type: array
+                maxItems: 5
+                uniqueItems: true
+                default: []
+                description: "Danh sách UUID các ảnh đã upload qua API-SOC-24 ở trạng thái PENDING thuộc người gọi (tối đa 5 ảnh cho Question)"
+                items:
+                  type: string
+                  format: uuid
+                example:
+                  - "d3e4f5a6-b7c8-4d0e-9f2a-3b4c5d6e7f8a"
+          examples:
+            createQuestion:
+              value:
+                title: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ có phải dấu hiệu viêm ruột thừa?"
+                body: "Em năm nay 24 tuổi, từ tối qua bắt đầu đau âm ỉ quanh rốn rồi sáng nay đau khu trú ở hố chậu phải, sốt 37.8 độ C. Xin hỏi bác sĩ em có cần đi cấp cứu ngay không?"
+                tagIds:
+                  - "b8f72922-38e5-4a62-a567-93e506929c41"
+                imageIds:
+                  - "d3e4f5a6-b7c8-4d0e-9f2a-3b4c5d6e7f8a"
+    responses:
+      '201':
+        description: "Đặt câu hỏi thành công; trả về chi tiết câu hỏi vừa tạo với các ảnh đã chuyển CONFIRMED"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - title
+                - body
+                - status
+                - author
+                - tags
+                - images
+                - commentCount
+                - revisionCount
+                - edited
+                - bookmarked
+                - createdAt
+                - updatedAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  example: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                title:
+                  type: string
+                  maxLength: 300
+                  example: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ có phải dấu hiệu viêm ruột thừa?"
+                body:
+                  type: string
+                  maxLength: 10000
+                  example: "Em năm nay 24 tuổi, từ tối qua bắt đầu đau âm ỉ quanh rốn rồi sáng nay đau khu trú ở hố chậu phải..."
+                status:
+                  type: string
+                  enum: [ACTIVE]
+                  example: "ACTIVE"
+                author:
+                  $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                tags:
+                  type: array
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                images:
+                  type: array
+                  maxItems: 5
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                commentCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                revisionCount:
+                  type: integer
+                  minimum: 1
+                  description: "Số lượng bản chụp Revision (khởi tạo bằng 1 khi tạo câu hỏi theo 03-Content-Image.md)"
+                  example: 1
+                edited:
+                  type: boolean
+                  example: false
+                bookmarked:
+                  type: boolean
+                  example: false
+                createdAt:
+                  type: string
+                  format: date-time
+                  example: "2026-11-21T08:30:00Z"
+                updatedAt:
+                  type: ["string", "null"]
+                  format: date-time
+                  example: null
+            examples:
+              createdQuestion:
+                value:
+                  id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                  title: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ có phải dấu hiệu viêm ruột thừa?"
+                  body: "Em năm nay 24 tuổi, từ tối qua bắt đầu đau âm ỉ quanh rốn rồi sáng nay đau khu trú ở hố chậu phải, sốt 37.8 độ C. Xin hỏi bác sĩ em có cần đi cấp cứu ngay không?"
+                  status: "ACTIVE"
+                  author:
+                    id: "c4d5e6f7-a8b9-4c1d-8e3f-4a5b6c7d8e9f"
+                    username: "nguyenvanminh"
+                    displayName: "Nguyễn Văn Minh"
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  tags:
+                    - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                      name: "Ngoại tiêu hóa"
+                  images:
+                    - imageId: "d3e4f5a6-b7c8-4d0e-9f2a-3b4c5d6e7f8a"
+                      originalUrl: "https://media.mediq.health/images/original/d3e4f5a6.jpg"
+                      displayUrl: "https://media.mediq.health/images/display/d3e4f5a6.webp"
+                      thumbnailUrl: "https://media.mediq.health/images/thumbnail/d3e4f5a6.webp"
+                  commentCount: 0
+                  revisionCount: 1
+                  edited: false
+                  bookmarked: false
+                  createdAt: "2026-11-21T08:30:00Z"
+                  updatedAt: null
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/questions/{questionId}:
+  get:
+    summary: Xem chi tiết câu hỏi y tế theo ID
+    description: |
+      Trả về toàn bộ nội dung chi tiết của một câu hỏi đang ở trạng thái `ACTIVE`, gồm tác giả (với `verifiedDoctor` suy diễn động theo `BR-05`), danh sách `tags`, danh sách `images` đã xác nhận (`CONFIRMED`), số lượng bình luận và trạng thái bookmark của người gọi.
+      - Câu hỏi không tồn tại hoặc đã bị xóa mềm (`DELETED`) trả `404 NOT_FOUND` và không lộ nội dung hay ảnh (`BR-11`).
+      - Bình luận của câu hỏi được tải tách biệt qua `GET /comments` (`API-SOC-16`) và `GET /comments/{commentId}/replies` (`API-SOC-25`) theo `NFR-01.3`.
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR`, và **`ADMIN` ở chế độ chỉ đọc (read-only)** để kiểm duyệt nội dung vi phạm (`REQ-ADM-008`, ngoại lệ `BR-03`).
+    operationId: getQuestionById
+    tags:
+      - Questions
+    x-api-id: API-SOC-05
+    x-req:
+      - REQ-SOC-004
+      - REQ-ADM-008
+    x-uc:
+      - UC-SOC-004
+      - UC-ADM-008
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: questionId
+        in: path
+        required: true
+        description: "Định danh duy nhất UUID của câu hỏi"
+        schema:
+          type: string
+          format: uuid
+          example: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+    responses:
+      '200':
+        description: "Chi tiết câu hỏi ACTIVE"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - title
+                - body
+                - status
+                - author
+                - tags
+                - images
+                - commentCount
+                - revisionCount
+                - edited
+                - bookmarked
+                - createdAt
+                - updatedAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  example: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                title:
+                  type: string
+                  maxLength: 300
+                  example: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ có phải dấu hiệu viêm ruột thừa?"
+                body:
+                  type: string
+                  maxLength: 10000
+                  example: "Em năm nay 24 tuổi, từ tối qua bắt đầu đau âm ỉ vùng quanh rốn rồi lan xuống hố chậu phải..."
+                status:
+                  type: string
+                  enum: [ACTIVE]
+                  example: "ACTIVE"
+                author:
+                  $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                tags:
+                  type: array
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                images:
+                  type: array
+                  maxItems: 5
+                  description: "Danh sách các ảnh CONFIRMED hiện đang gắn với câu hỏi (originalUrl, displayUrl, thumbnailUrl)"
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                commentCount:
+                  type: integer
+                  minimum: 0
+                  example: 4
+                revisionCount:
+                  type: integer
+                  minimum: 1
+                  description: "Tổng số phiên bản Revision đã được lưu của câu hỏi"
+                  example: 2
+                edited:
+                  type: boolean
+                  example: true
+                bookmarked:
+                  type: boolean
+                  description: "Trạng thái đã lưu của người gọi (luôn false đối với Admin)"
+                  example: false
+                createdAt:
+                  type: string
+                  format: date-time
+                  example: "2026-11-21T08:30:00Z"
+                updatedAt:
+                  type: ["string", "null"]
+                  format: date-time
+                  example: "2026-11-21T09:10:00Z"
+            examples:
+              questionDetail:
+                value:
+                  id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                  title: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ có phải dấu hiệu viêm ruột thừa?"
+                  body: "Em năm nay 24 tuổi, từ tối qua bắt đầu đau âm ỉ vùng quanh rốn rồi lan xuống hố chậu phải..."
+                  status: "ACTIVE"
+                  author:
+                    id: "c4d5e6f7-a8b9-4c1d-8e3f-4a5b6c7d8e9f"
+                    username: "nguyenvanminh"
+                    displayName: "Nguyễn Văn Minh"
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  tags:
+                    - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                      name: "Ngoại tiêu hóa"
+                  images:
+                    - imageId: "d3e4f5a6-b7c8-4d0e-9f2a-3b4c5d6e7f8a"
+                      originalUrl: "https://media.mediq.health/images/original/d3e4f5a6.jpg"
+                      displayUrl: "https://media.mediq.health/images/display/d3e4f5a6.webp"
+                      thumbnailUrl: "https://media.mediq.health/images/thumbnail/d3e4f5a6.webp"
+                  commentCount: 4
+                  revisionCount: 2
+                  edited: true
+                  bookmarked: false
+                  createdAt: "2026-11-21T08:30:00Z"
+                  updatedAt: "2026-11-21T09:10:00Z"
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  put:
+    summary: Chỉnh sửa nội dung câu hỏi (tạo Revision mới và đồng bộ ảnh)
+    description: |
+      Cho phép chính tác giả cập nhật `title`, `body`, `tagIds` và `imageIds` của câu hỏi đang ở trạng thái `ACTIVE`.
+      - Mỗi lần lưu thành công bắt buộc tạo một bản ghi `Revision` mới chứa snapshot nội dung và `imageIds` (`BR-16`, `NFR-06.17`, `SD-SOC-02`).
+      - `imageIds` là danh sách ảnh cuối cùng sau chỉnh sửa (tối đa 5 ảnh): ảnh mới thêm phải ở trạng thái `PENDING` thuộc tác giả (chuyển sang `CONFIRMED`); ảnh `CONFIRMED` cũ bị gỡ khỏi danh sách sẽ chuyển sang `DETACHED` và được giữ lại để phục vụ `Revision history` (`BR-21`).
+      - Tag đã bị Admin xóa nhưng đang gắn sẵn trên câu hỏi vẫn được giữ nếu tác giả không gỡ; không thể thêm mới Tag đã bị xóa (`BR-17`).
+
+      **Quyền truy cập (RBAC & Ownership):** Chỉ tác giả sở hữu câu hỏi (`NORMAL_USER` hoặc `VERIFIED_DOCTOR`, `Account.status = ACTIVE`).
+      - Người dùng khác không phải tác giả nhận `403 NOT_OWNER` (`BR-07`).
+      - Tài khoản `ADMIN` không được sửa nội dung của user (`403 ROLE_NOT_ALLOWED`, `BR-08`).
+    operationId: editQuestion
+    tags:
+      - Questions
+    x-api-id: API-SOC-02
+    x-req:
+      - REQ-SOC-002
+      - REQ-SOC-022
+    x-uc:
+      - UC-SOC-002
+      - UC-SOC-022
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: questionId
+        in: path
+        required: true
+        description: "Định danh duy nhất UUID của câu hỏi cần chỉnh sửa"
+        schema:
+          type: string
+          format: uuid
+          example: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - title
+              - body
+              - tagIds
+            properties:
+              title:
+                type: string
+                minLength: 1
+                maxLength: 300
+                pattern: '\S'
+                description: "Tiêu đề mới sau chỉnh sửa (không rỗng sau trim, tối đa 300 ký tự)"
+                example: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ 37.8°C có phải viêm ruột thừa?"
+              body:
+                type: string
+                minLength: 1
+                maxLength: 10000
+                pattern: '\S'
+                description: "Nội dung mới sau chỉnh sửa (không rỗng sau trim, tối đa 10.000 ký tự)"
+                example: "Cập nhật thêm: Em có buồn nôn nhẹ và ấn vào hố chậu phải thấy đau nhói..."
+              tagIds:
+                type: array
+                minItems: 1
+                maxItems: 5
+                uniqueItems: true
+                description: "Danh sách UUID Tag cuối cùng (tối thiểu 1 Tag tính cả Tag cũ đã bị xóa nếu không gỡ)"
+                items:
+                  type: string
+                  format: uuid
+              imageIds:
+                type: array
+                maxItems: 5
+                uniqueItems: true
+                default: []
+                description: "Danh sách UUID ảnh cuối cùng sau chỉnh sửa (gồm ảnh CONFIRMED cũ giữ lại và ảnh PENDING mới thuộc tác giả)"
+                items:
+                  type: string
+                  format: uuid
+          examples:
+            editQuestion:
+              value:
+                title: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ 37.8°C có phải viêm ruột thừa?"
+                body: "Cập nhật thêm: Em có buồn nôn nhẹ và ấn vào hố chậu phải thấy đau nhói..."
+                tagIds:
+                  - "b8f72922-38e5-4a62-a567-93e506929c41"
+                imageIds: []
+    responses:
+      '200':
+        description: "Cập nhật câu hỏi và tạo Revision mới thành công"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - title
+                - body
+                - status
+                - author
+                - tags
+                - images
+                - commentCount
+                - revisionCount
+                - edited
+                - bookmarked
+                - createdAt
+                - updatedAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+                  maxLength: 300
+                body:
+                  type: string
+                  maxLength: 10000
+                status:
+                  type: string
+                  enum: [ACTIVE]
+                author:
+                  $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                tags:
+                  type: array
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                images:
+                  type: array
+                  maxItems: 5
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                commentCount:
+                  type: integer
+                  minimum: 0
+                revisionCount:
+                  type: integer
+                  minimum: 2
+                edited:
+                  type: boolean
+                  example: true
+                bookmarked:
+                  type: boolean
+                createdAt:
+                  type: string
+                  format: date-time
+                updatedAt:
+                  type: ["string", "null"]
+                  format: date-time
+            examples:
+              updatedQuestion:
+                value:
+                  id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                  title: "Đau âm ỉ vùng hố chậu phải kèm sốt nhẹ 37.8°C có phải viêm ruột thừa?"
+                  body: "Cập nhật thêm: Em có buồn nôn nhẹ và ấn vào hố chậu phải thấy đau nhói..."
+                  status: "ACTIVE"
+                  author:
+                    id: "c4d5e6f7-a8b9-4c1d-8e3f-4a5b6c7d8e9f"
+                    username: "nguyenvanminh"
+                    displayName: "Nguyễn Văn Minh"
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  tags:
+                    - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                      name: "Ngoại tiêu hóa"
+                  images: []
+                  commentCount: 4
+                  revisionCount: 2
+                  edited: true
+                  bookmarked: false
+                  createdAt: "2026-11-21T08:30:00Z"
+                  updatedAt: "2026-11-21T09:10:00Z"
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  delete:
+    summary: Xóa mềm câu hỏi (cascade xóa mềm Comments và Images)
+    description: |
+      Chuyển câu hỏi của tác giả từ trạng thái `ACTIVE` sang `DELETED` (soft delete, không thể khôi phục theo `BR-11`).
+      Tác động lan truyền trong cùng giao dịch (`BR-13`, `BR-15`, `REQ-SOC-003`, trigger `trg_questions_cascade_delete`):
+      - Toàn bộ `Comment` và `Reply` mọi cấp thuộc câu hỏi chuyển sang `DELETED` (`delete_reason = CASCADE_FROM_ROOT`).
+      - Toàn bộ `Image` liên quan (cả `CONFIRMED` và `DETACHED`) của câu hỏi và các bình luận bị xóa chuyển sang `SOFT_DELETED`.
+      - Mọi `Report` đang ở trạng thái `PENDING` hoặc `REVIEWING` nhắm vào câu hỏi này được tự động chuyển sang `RESOLVED` và phát sinh `Notification` theo `FR-08`/`FR-09`.
+      - `Bookmark` đã lưu vẫn giữ lại với nhãn `"[Nội dung đã bị xoá]"` để người dùng có thể tự gỡ.
+
+      **Quyền truy cập (RBAC & Ownership):** Chỉ tác giả sở hữu câu hỏi (`NORMAL_USER`, `VERIFIED_DOCTOR`).
+      - Không phải tác giả nhận `403 NOT_OWNER`; `ADMIN` phải sử dụng `POST /admin/content-removals` (`API-ADM-09`), nếu gọi endpoint này nhận `403 ROLE_NOT_ALLOWED` (`BR-08`).
+    operationId: deleteQuestion
+    tags:
+      - Questions
+    x-api-id: API-SOC-03
+    x-req: REQ-SOC-003
+    x-uc: UC-SOC-003
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: questionId
+        in: path
+        required: true
+        description: "Định danh duy nhất UUID của câu hỏi cần xóa mềm"
+        schema:
+          type: string
+          format: uuid
+          example: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+    responses:
+      '204':
+        description: "Xóa mềm câu hỏi và cascade thành công, không có nội dung trả về"
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/articles:
+  get:
+    summary: Lấy danh sách bài viết y khoa (Feed) có phân trang cursor-based
+    description: |
+      Trả về danh sách các bài viết chuyên môn y khoa đang ở trạng thái `ACTIVE`, sắp xếp theo `createdAt` giảm dần và phân trang cursor-based tối đa 20 phần tử/trang (`NFR-01.3`, `SRS 3.1.4.3`).
+      Hỗ trợ lọc theo thẻ chuyên khoa (`tagId`). Bao gồm điểm đánh giá (`score`), số lượt bình chọn, số bình luận và trạng thái tương tác của người gọi (`myVote`, `bookmarked`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: listArticles
+    tags:
+      - Articles
+    x-api-id: API-SOC-09
+    x-req:
+      - REQ-SOC-008
+      - REQ-SOC-019
+    x-uc:
+      - UC-SOC-008
+      - UC-SOC-019
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/cursorParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+      - name: tagId
+        in: query
+        required: false
+        description: "Lọc bài viết theo UUID của thẻ chuyên khoa (Tag) gắn kèm"
+        schema:
+          type: string
+          format: uuid
+          example: "b8f72922-38e5-4a62-a567-93e506929c41"
+    responses:
+      '200':
+        description: "Lấy danh sách bài viết y khoa thành công"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/CursorPaginationResponse'
+              type: object
+              required:
+                - items
+                - size
+                - nextCursor
+                - hasMore
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  description: "Danh sách tóm tắt các bài viết ACTIVE theo thứ tự createdAt giảm dần"
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - id
+                      - title
+                      - excerpt
+                      - author
+                      - tags
+                      - thumbnailUrl
+                      - upvoteCount
+                      - downvoteCount
+                      - score
+                      - myVote
+                      - commentCount
+                      - edited
+                      - bookmarked
+                      - createdAt
+                      - updatedAt
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                      title:
+                        type: string
+                        maxLength: 300
+                        example: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                      excerpt:
+                        type: string
+                        description: "Đoạn trích ngắn của nội dung không chứa định dạng Markdown"
+                        example: "Tăng huyết áp là yếu tố nguy cơ hàng đầu gây đột quỵ và bệnh mạch vành..."
+                      author:
+                        $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                      tags:
+                        type: array
+                        items:
+                          $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                      thumbnailUrl:
+                        type: ["string", "null"]
+                        format: uri
+                        example: "https://media.mediq.health/images/thumbnail/e4f5a6b7.webp"
+                      upvoteCount:
+                        type: integer
+                        minimum: 0
+                        example: 42
+                      downvoteCount:
+                        type: integer
+                        minimum: 0
+                        example: 2
+                      score:
+                        type: integer
+                        description: "Điểm đánh giá tổng hợp = upvoteCount - downvoteCount"
+                        example: 40
+                      myVote:
+                        type: string
+                        enum: [UPVOTE, DOWNVOTE, NONE]
+                        description: "Trạng thái bình chọn hiện tại của người dùng gọi API"
+                        example: "UPVOTE"
+                      commentCount:
+                        type: integer
+                        minimum: 0
+                        example: 11
+                      edited:
+                        type: boolean
+                        example: false
+                      bookmarked:
+                        type: boolean
+                        example: true
+                      createdAt:
+                        type: string
+                        format: date-time
+                        example: "2026-11-20T14:00:00Z"
+                      updatedAt:
+                        type: ["string", "null"]
+                        format: date-time
+                        example: null
+            examples:
+              articleFeed:
+                summary: "Trang danh sách bài viết y khoa chuyên môn"
+                value:
+                  items:
+                    - id: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                      title: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                      excerpt: "Tăng huyết áp là yếu tố nguy cơ hàng đầu gây đột quỵ và bệnh mạch vành..."
+                      author:
+                        id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                        username: "bs_nguyenvananh"
+                        displayName: "BS. Nguyễn Văn Anh"
+                        avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                        verifiedDoctor: true
+                      tags:
+                        - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                          name: "Tim mạch"
+                      thumbnailUrl: "https://media.mediq.health/images/thumbnail/e4f5a6b7.webp"
+                      upvoteCount: 42
+                      downvoteCount: 2
+                      score: 40
+                      myVote: "UPVOTE"
+                      commentCount: 11
+                      edited: false
+                      bookmarked: true
+                      createdAt: "2026-11-20T14:00:00Z"
+                      updatedAt: null
+                  size: 20
+                  nextCursor: null
+                  hasMore: false
+                  totalItems: 1
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  post:
+    summary: Bác sĩ đăng bài viết y khoa chuyên sâu (kèm Tag và tối đa 20 ảnh)
+    description: |
+      Cho phép Bác sĩ đã xác minh (`VERIFIED_DOCTOR`) đăng bài viết y khoa chuyên sâu ở trạng thái `ACTIVE`, gắn tối thiểu 1 thẻ chuyên khoa đang tồn tại (`BR-17`) và đính kèm tối đa 20 hình ảnh (`NFR-06.13`, `NFR-06.15`).
+      - Kiểm tra vai trò `VERIFIED_DOCTOR` tại thời điểm lưu (`BR-06`); bác sĩ đã bị thu hồi chứng chỉ (`REVOKED`) không được đăng bài mới.
+      - Server tự động `trim` `title` và `body` (`NFR-06.3`), claim nguyên tử các ảnh `PENDING` sang `CONFIRMED` (`NFR-06.14`) và tạo bản chụp `Revision` số 1 (`03-Content-Image.md`).
+
+      **Quyền truy cập (RBAC):** **Chỉ `VERIFIED_DOCTOR`** (`Account.status = ACTIVE`).
+      - `NORMAL_USER` và `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`, `BR-06`).
+    operationId: createArticle
+    tags:
+      - Articles
+    x-api-id: API-SOC-06
+    x-req:
+      - REQ-SOC-005
+      - REQ-SOC-021
+    x-uc:
+      - UC-SOC-005
+      - UC-SOC-021
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - title
+              - body
+              - tagIds
+            properties:
+              title:
+                type: string
+                minLength: 1
+                maxLength: 300
+                pattern: '\S'
+                description: "Tiêu đề bài viết chuyên môn y khoa (không rỗng sau trim, tối đa 300 ký tự)"
+                example: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+              body:
+                type: string
+                minLength: 1
+                maxLength: 50000
+                pattern: '\S'
+                description: "Nội dung bài viết y khoa dạng Markdown (không rỗng sau trim, tối đa 50.000 ký tự)"
+                example: "## 1. Tổng quan về tăng huyết áp\nTăng huyết áp được chẩn đoán khi huyết áp tâm thu >= 140 mmHg..."
+              tagIds:
+                type: array
+                minItems: 1
+                maxItems: 5
+                uniqueItems: true
+                description: "Danh sách UUID các Tag đang tồn tại (1..5 Tag)"
+                items:
+                  type: string
+                  format: uuid
+                example:
+                  - "b8f72922-38e5-4a62-a567-93e506929c41"
+              imageIds:
+                type: array
+                maxItems: 20
+                uniqueItems: true
+                default: []
+                description: "Danh sách UUID ảnh PENDING thuộc bác sĩ tải lên qua API-SOC-24 (tối đa 20 ảnh cho Article)"
+                items:
+                  type: string
+                  format: uuid
+                example:
+                  - "e4f5a6b7-c8d9-4e1f-8a3b-4c5d6e7f8a9b"
+          examples:
+            createArticle:
+              value:
+                title: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                body: "## 1. Tổng quan về tăng huyết áp\nTăng huyết áp được chẩn đoán khi huyết áp tâm thu >= 140 mmHg..."
+                tagIds:
+                  - "b8f72922-38e5-4a62-a567-93e506929c41"
+                imageIds:
+                  - "e4f5a6b7-c8d9-4e1f-8a3b-4c5d6e7f8a9b"
+    responses:
+      '201':
+        description: "Đăng bài viết y khoa thành công"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - title
+                - body
+                - status
+                - author
+                - authorSpecialty
+                - tags
+                - images
+                - upvoteCount
+                - downvoteCount
+                - score
+                - myVote
+                - commentCount
+                - revisionCount
+                - edited
+                - bookmarked
+                - createdAt
+                - updatedAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  example: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                title:
+                  type: string
+                  maxLength: 300
+                body:
+                  type: string
+                  maxLength: 50000
+                status:
+                  type: string
+                  enum: [ACTIVE]
+                  example: "ACTIVE"
+                author:
+                  $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                authorSpecialty:
+                  type: ["string", "null"]
+                  maxLength: 100
+                  description: "Chuyên khoa từ Doctor Profile; mang giá trị null nếu author.verifiedDoctor là false (BR-05)"
+                  example: "Tim mạch can thiệp"
+                tags:
+                  type: array
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                images:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                upvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                downvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                score:
+                  type: integer
+                  example: 0
+                myVote:
+                  type: string
+                  enum: [UPVOTE, DOWNVOTE, NONE]
+                  example: "NONE"
+                commentCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                revisionCount:
+                  type: integer
+                  minimum: 1
+                  example: 1
+                edited:
+                  type: boolean
+                  example: false
+                bookmarked:
+                  type: boolean
+                  example: false
+                createdAt:
+                  type: string
+                  format: date-time
+                  example: "2026-11-21T09:00:00Z"
+                updatedAt:
+                  type: ["string", "null"]
+                  format: date-time
+                  example: null
+            examples:
+              createdArticle:
+                value:
+                  id: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                  title: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                  body: "## 1. Tổng quan về tăng huyết áp\nTăng huyết áp được chẩn đoán khi huyết áp tâm thu >= 140 mmHg..."
+                  status: "ACTIVE"
+                  author:
+                    id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                    username: "bs_nguyenvananh"
+                    displayName: "BS. Nguyễn Văn Anh"
+                    avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                    verifiedDoctor: true
+                  authorSpecialty: "Tim mạch can thiệp"
+                  tags:
+                    - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                      name: "Tim mạch"
+                  images:
+                    - imageId: "e4f5a6b7-c8d9-4e1f-8a3b-4c5d6e7f8a9b"
+                      originalUrl: "https://media.mediq.health/images/original/e4f5a6b7.jpg"
+                      displayUrl: "https://media.mediq.health/images/display/e4f5a6b7.webp"
+                      thumbnailUrl: "https://media.mediq.health/images/thumbnail/e4f5a6b7.webp"
+                  upvoteCount: 0
+                  downvoteCount: 0
+                  score: 0
+                  myVote: "NONE"
+                  commentCount: 0
+                  revisionCount: 1
+                  edited: false
+                  bookmarked: false
+                  createdAt: "2026-11-21T09:00:00Z"
+                  updatedAt: null
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/articles/{articleId}:
+  get:
+    summary: Xem chi tiết bài viết y khoa theo ID
+    description: |
+      Trả về toàn bộ nội dung chi tiết của một bài viết y khoa đang ở trạng thái `ACTIVE`, gồm tác giả (`author.verifiedDoctor` suy diễn động theo `BR-05`; bài viết vẫn đọc được nếu bác sĩ bị thu hồi xác minh sau này nhưng badge ẩn và `authorSpecialty = null`), danh sách `tags`, `images` (`CONFIRMED`), điểm đánh giá (`upvoteCount`, `downvoteCount`, `score`, `myVote`), số lượng bình luận và trạng thái bookmark.
+      - Bài viết không tồn tại hoặc đã `DELETED` trả `404 NOT_FOUND` (`BR-11`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR`, và **`ADMIN` ở chế độ chỉ đọc (read-only)** để kiểm duyệt nội dung vi phạm (`REQ-ADM-008`, ngoại lệ `BR-03`).
+    operationId: getArticleById
+    tags:
+      - Articles
+    x-api-id: API-SOC-10
+    x-req:
+      - REQ-SOC-008
+      - REQ-ADM-008
+    x-uc:
+      - UC-SOC-008
+      - UC-ADM-008
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: articleId
+        in: path
+        required: true
+        description: "Định danh duy nhất UUID của bài viết y khoa"
+        schema:
+          type: string
+          format: uuid
+          example: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+    responses:
+      '200':
+        description: "Chi tiết bài viết y khoa ACTIVE"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - title
+                - body
+                - status
+                - author
+                - authorSpecialty
+                - tags
+                - images
+                - upvoteCount
+                - downvoteCount
+                - score
+                - myVote
+                - commentCount
+                - revisionCount
+                - edited
+                - bookmarked
+                - createdAt
+                - updatedAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  example: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                title:
+                  type: string
+                  maxLength: 300
+                  example: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                body:
+                  type: string
+                  maxLength: 50000
+                  example: "## 1. Tổng quan về tăng huyết áp\nTăng huyết áp được chẩn đoán khi..."
+                status:
+                  type: string
+                  enum: [ACTIVE]
+                  example: "ACTIVE"
+                author:
+                  $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                authorSpecialty:
+                  type: ["string", "null"]
+                  maxLength: 100
+                  description: "Chuyên khoa từ Doctor Profile; mang giá trị null nếu author.verifiedDoctor là false (BR-05)"
+                  example: "Tim mạch can thiệp"
+                tags:
+                  type: array
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                images:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                upvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 42
+                downvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 2
+                score:
+                  type: integer
+                  example: 40
+                myVote:
+                  type: string
+                  enum: [UPVOTE, DOWNVOTE, NONE]
+                  description: "Trạng thái bình chọn của người gọi (luôn NONE đối với Admin)"
+                  example: "NONE"
+                commentCount:
+                  type: integer
+                  minimum: 0
+                  example: 11
+                revisionCount:
+                  type: integer
+                  minimum: 1
+                  example: 3
+                edited:
+                  type: boolean
+                  example: true
+                bookmarked:
+                  type: boolean
+                  example: false
+                createdAt:
+                  type: string
+                  format: date-time
+                  example: "2026-11-20T14:00:00Z"
+                updatedAt:
+                  type: ["string", "null"]
+                  format: date-time
+                  example: "2026-11-21T07:15:00Z"
+            examples:
+              verifiedDoctorAuthor:
+                summary: "Bài viết của bác sĩ hiện đang được xác minh (verifiedDoctor = true)"
+                value:
+                  id: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                  title: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                  body: "## 1. Tổng quan về tăng huyết áp\nTăng huyết áp được chẩn đoán khi huyết áp tâm thu >= 140 mmHg..."
+                  status: "ACTIVE"
+                  author:
+                    id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                    username: "bs_nguyenvananh"
+                    displayName: "BS. Nguyễn Văn Anh"
+                    avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                    verifiedDoctor: true
+                  authorSpecialty: "Tim mạch can thiệp"
+                  tags:
+                    - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                      name: "Tim mạch"
+                  images: []
+                  upvoteCount: 42
+                  downvoteCount: 2
+                  score: 40
+                  myVote: "NONE"
+                  commentCount: 11
+                  revisionCount: 3
+                  edited: true
+                  bookmarked: false
+                  createdAt: "2026-11-20T14:00:00Z"
+                  updatedAt: "2026-11-21T07:15:00Z"
+              revokedDoctorAuthor:
+                summary: "Bài viết cũ khi tác giả đã bị thu hồi xác minh (verifiedDoctor = false, authorSpecialty = null theo BR-05)"
+                value:
+                  id: "01234567-89ab-4cde-8f01-23456789abcd"
+                  title: "Lưu ý theo dõi chỉ số đường huyết mao mạch sau ăn"
+                  body: "## Theo dõi đường huyết\nNgười bệnh đái tháo đường típ 2 nên ghi nhật ký đường huyết..."
+                  status: "ACTIVE"
+                  author:
+                    id: "11223344-5566-4788-99aa-bbccddeeff00"
+                    username: "le_hoang_nam"
+                    displayName: "Lê Hoàng Nam"
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  authorSpecialty: null
+                  tags:
+                    - id: "c9a83033-49f6-4b73-9678-04f61703ad52"
+                      name: "Nội tiết"
+                  images: []
+                  upvoteCount: 8
+                  downvoteCount: 1
+                  score: 7
+                  myVote: "NONE"
+                  commentCount: 2
+                  revisionCount: 1
+                  edited: false
+                  bookmarked: false
+                  createdAt: "2026-10-15T10:00:00Z"
+                  updatedAt: null
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  put:
+    summary: Bác sĩ chỉnh sửa bài viết y khoa (tạo Revision mới và đồng bộ ảnh)
+    description: |
+      Cho phép chính tác giả là `VERIFIED_DOCTOR` chỉnh sửa `title`, `body`, `tagIds` và `imageIds` (tối đa 20 ảnh) của bài viết đang ở trạng thái `ACTIVE`.
+      - Mỗi lần lưu tạo một bản ghi `Revision` mới với snapshot văn bản và `imageIds` (`BR-16`, `NFR-06.17`, `SD-SOC-02`).
+      - Ảnh `PENDING` mới được chuyển sang `CONFIRMED`; ảnh `CONFIRMED` bị gỡ khỏi danh sách chuyển sang `DETACHED` (giữ lại cho `Revision history`, `BR-21`).
+      - Giữ nguyên toàn bộ bình luận và điểm đánh giá hiện có.
+
+      **Quyền truy cập (RBAC & Ownership):** Chỉ chính tác giả đang giữ vai trò `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Bác sĩ đã bị thu hồi vai trò (`REVOKED`), `NORMAL_USER`, hoặc `ADMIN` nhận `403 ROLE_NOT_ALLOWED` (`BR-06`, `BR-08`).
+      - Bác sĩ khác không phải tác giả nhận `403 NOT_OWNER` (`BR-07`).
+    operationId: editArticle
+    tags:
+      - Articles
+    x-api-id: API-SOC-07
+    x-req:
+      - REQ-SOC-006
+      - REQ-SOC-022
+    x-uc:
+      - UC-SOC-006
+      - UC-SOC-022
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: articleId
+        in: path
+        required: true
+        description: "Định danh duy nhất UUID của bài viết cần chỉnh sửa"
+        schema:
+          type: string
+          format: uuid
+          example: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - title
+              - body
+              - tagIds
+            properties:
+              title:
+                type: string
+                minLength: 1
+                maxLength: 300
+                pattern: '\S'
+                description: "Tiêu đề mới của bài viết (không rỗng sau trim, tối đa 300 ký tự)"
+                example: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà (Cập nhật 2026)"
+              body:
+                type: string
+                minLength: 1
+                maxLength: 50000
+                pattern: '\S'
+                description: "Nội dung bài viết Markdown sau chỉnh sửa (không rỗng sau trim, tối đa 50.000 ký tự)"
+                example: "## 1. Tổng quan\nCập nhật hướng dẫn đo huyết áp chuẩn tại nhà hai lần mỗi ngày..."
+              tagIds:
+                type: array
+                minItems: 1
+                maxItems: 5
+                uniqueItems: true
+                description: "Danh sách UUID Tag cuối cùng (1..5 Tag)"
+                items:
+                  type: string
+                  format: uuid
+              imageIds:
+                type: array
+                maxItems: 20
+                uniqueItems: true
+                default: []
+                description: "Danh sách UUID ảnh cuối cùng sau chỉnh sửa (tối đa 20 ảnh)"
+                items:
+                  type: string
+                  format: uuid
+          examples:
+            editArticle:
+              value:
+                title: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà (Cập nhật 2026)"
+                body: "## 1. Tổng quan\nCập nhật hướng dẫn đo huyết áp chuẩn tại nhà hai lần mỗi ngày..."
+                tagIds:
+                  - "b8f72922-38e5-4a62-a567-93e506929c41"
+                imageIds: []
+    responses:
+      '200':
+        description: "Cập nhật bài viết và lưu Revision mới thành công"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - title
+                - body
+                - status
+                - author
+                - authorSpecialty
+                - tags
+                - images
+                - upvoteCount
+                - downvoteCount
+                - score
+                - myVote
+                - commentCount
+                - revisionCount
+                - edited
+                - bookmarked
+                - createdAt
+                - updatedAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                title:
+                  type: string
+                  maxLength: 300
+                body:
+                  type: string
+                  maxLength: 50000
+                status:
+                  type: string
+                  enum: [ACTIVE]
+                author:
+                  $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                authorSpecialty:
+                  type: ["string", "null"]
+                  maxLength: 100
+                  description: "Chuyên khoa từ Doctor Profile; mang giá trị null nếu author.verifiedDoctor là false (BR-05)"
+                  example: "Tim mạch can thiệp"
+                tags:
+                  type: array
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                images:
+                  type: array
+                  maxItems: 20
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                upvoteCount:
+                  type: integer
+                  minimum: 0
+                downvoteCount:
+                  type: integer
+                  minimum: 0
+                score:
+                  type: integer
+                myVote:
+                  type: string
+                  enum: [UPVOTE, DOWNVOTE, NONE]
+                commentCount:
+                  type: integer
+                  minimum: 0
+                revisionCount:
+                  type: integer
+                  minimum: 2
+                edited:
+                  type: boolean
+                  example: true
+                bookmarked:
+                  type: boolean
+                createdAt:
+                  type: string
+                  format: date-time
+                updatedAt:
+                  type: ["string", "null"]
+                  format: date-time
+            examples:
+              updatedArticle:
+                value:
+                  id: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                  title: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà (Cập nhật 2026)"
+                  body: "## 1. Tổng quan\nCập nhật hướng dẫn đo huyết áp chuẩn tại nhà hai lần mỗi ngày..."
+                  status: "ACTIVE"
+                  author:
+                    id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                    username: "bs_nguyenvananh"
+                    displayName: "BS. Nguyễn Văn Anh"
+                    avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                    verifiedDoctor: true
+                  authorSpecialty: "Tim mạch can thiệp"
+                  tags:
+                    - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                      name: "Tim mạch"
+                  images: []
+                  upvoteCount: 42
+                  downvoteCount: 2
+                  score: 40
+                  myVote: "NONE"
+                  commentCount: 11
+                  revisionCount: 4
+                  edited: true
+                  bookmarked: false
+                  createdAt: "2026-11-20T14:00:00Z"
+                  updatedAt: "2026-11-21T09:20:00Z"
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  delete:
+    summary: Xóa mềm bài viết y khoa (cascade Comments và Images)
+    description: |
+      Chuyển bài viết của tác giả từ `ACTIVE` sang `DELETED` (soft delete, không thể khôi phục theo `BR-11`).
+      Tác động lan truyền trong cùng giao dịch (`BR-13`, `BR-15`, `REQ-SOC-007`, trigger `trg_articles_cascade_delete`):
+      - Toàn bộ `Comment` và `Reply` mọi cấp thuộc bài viết chuyển sang `DELETED` (`delete_reason = CASCADE_FROM_ROOT`).
+      - Toàn bộ `Image` (`CONFIRMED` và `DETACHED`) của bài viết và các bình luận bị xóa chuyển sang `SOFT_DELETED`.
+      - Mọi `Report` đang `PENDING` hoặc `REVIEWING` nhắm vào bài viết tự động chuyển sang `RESOLVED` và tạo `Notification` theo `FR-08`/`FR-09`.
+
+      **Quyền truy cập (RBAC & Ownership):** Chỉ chính tác giả đang giữ vai trò `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Sai vai trò hoặc `ADMIN` nhận `403 ROLE_NOT_ALLOWED`; không phải tác giả nhận `403 NOT_OWNER` (`BR-06`, `BR-07`, `BR-08`).
+    operationId: deleteArticle
+    tags:
+      - Articles
+    x-api-id: API-SOC-08
+    x-req: REQ-SOC-007
+    x-uc: UC-SOC-007
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: articleId
+        in: path
+        required: true
+        description: "Định danh duy nhất UUID của bài viết cần xóa mềm"
+        schema:
+          type: string
+          format: uuid
+          example: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+    responses:
+      '204':
+        description: "Xóa mềm bài viết và cascade thành công, không có nội dung trả về"
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/tags:
+  get:
+    summary: Lấy danh sách thẻ chuyên khoa y tế đang hoạt động (Offset-based)
+    description: |
+      Trả về danh sách các thẻ chuyên khoa (`Tag`) chưa bị xóa (`deleted_at IS NULL`), sắp xếp theo `name` tăng dần và phân trang offset-based tối đa 20 phần tử/trang (`SRS 3.1.4.3`, `NFR-01.3`).
+      Được dùng chung cho `Tag Picker` khi tạo/sửa Question/Article (`REQ-SOC-001`, `REQ-SOC-005`), duyệt nội dung theo Tag (`REQ-SOC-019`) và màn hình quản trị Tag `SCR-A8` (`REQ-ADM-012`, `REQ-ADM-013`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR`, `ADMIN` (`Account.status = ACTIVE`).
+    operationId: listTags
+    tags:
+      - Tags
+    x-api-id: API-SOC-11
+    x-req:
+      - REQ-SOC-001
+      - REQ-SOC-005
+      - REQ-SOC-019
+      - REQ-ADM-012
+      - REQ-ADM-013
+    x-uc:
+      - UC-SOC-001
+      - UC-SOC-005
+      - UC-SOC-019
+      - UC-ADM-012
+      - UC-ADM-013
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: q
+        in: query
+        required: false
+        description: "Từ khóa lọc tên thẻ chuyên khoa (không phân biệt hoa/thường, khớp một phần và bỏ dấu qua pg_trgm)"
+        schema:
+          type: string
+          maxLength: 100
+          example: "Tim"
+      - $ref: '../components/common.yaml#/components/parameters/pageParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+    responses:
+      '200':
+        description: "Danh sách các Tag đang hoạt động kèm thông tin phân trang offset-based"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/PaginationResponse'
+              type: object
+              required:
+                - items
+                - page
+                - size
+                - totalItems
+                - totalPages
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - id
+                      - name
+                      - contentCount
+                      - createdAt
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "b8f72922-38e5-4a62-a567-93e506929c41"
+                      name:
+                        type: string
+                        maxLength: 100
+                        example: "Tim mạch"
+                      contentCount:
+                        type: integer
+                        minimum: 0
+                        description: "Số lượng Question và Article ACTIVE đang gắn thẻ này"
+                        example: 128
+                      createdAt:
+                        type: string
+                        format: date-time
+                        example: "2026-10-01T00:00:00Z"
+            examples:
+              activeTags:
+                value:
+                  items:
+                    - id: "c9a83033-49f6-4b73-9678-04f61703ad52"
+                      name: "Nội tiết"
+                      contentCount: 64
+                      createdAt: "2026-10-01T00:00:00Z"
+                    - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                      name: "Tim mạch"
+                      contentCount: 128
+                      createdAt: "2026-10-01T00:00:00Z"
+                  page: 1
+                  size: 20
+                  totalItems: 2
+                  totalPages: 1
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/revisions:
+  get:
+    summary: Xem lịch sử chỉnh sửa các phiên bản nội dung (Revisions)
+    description: |
+      Trả về danh sách các bản chụp phiên bản chỉnh sửa (`Revision`) bất biến của một `Question`, `Article` hoặc `Comment` đang ở trạng thái `ACTIVE`, sắp xếp theo `revisionNumber` giảm dần (mới nhất trước) và phân trang offset-based tối đa 20 phần tử/trang (`SRS 3.1.4.3`, `REQ-SOC-013`).
+      - Mỗi Revision bao gồm tiêu đề snapshot (nếu là Question/Article; `null` nếu là Comment), nội dung snapshot và danh sách ảnh tại thời điểm đó — bao gồm cả ảnh hiện đang ở trạng thái `DETACHED` (`BR-16`, `BR-21`, `NFR-06.17`).
+      - Với `Article`, client sử dụng nội dung hai phiên bản trả về từ endpoint này để tính `Diff View` phía client mà không phát sinh endpoint mới (`SRS REQ-SOC-013`).
+      - Nếu nội dung mục tiêu (hoặc root content của Comment) không tồn tại hoặc đã `DELETED`, trả về `404 NOT_FOUND` (`BR-15`, `BR-16`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: listRevisions
+    tags:
+      - Questions
+      - Articles
+      - Comments
+    x-api-id: API-SOC-17
+    x-req: REQ-SOC-013
+    x-uc: UC-SOC-013
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: targetType
+        in: query
+        required: true
+        description: "Loại nội dung cần xem lịch sử chỉnh sửa (ánh xạ cột content_type trong bảng revisions)"
+        schema:
+          type: string
+          enum: [QUESTION, ARTICLE, COMMENT]
+          example: "ARTICLE"
+      - name: targetId
+        in: query
+        required: true
+        description: "UUID của Question, Article hoặc Comment đang ACTIVE (ánh xạ cột content_id trong bảng revisions)"
+        schema:
+          type: string
+          format: uuid
+          example: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+      - $ref: '../components/common.yaml#/components/parameters/pageParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+    responses:
+      '200':
+        description: "Danh sách các phiên bản chỉnh sửa (sắp xếp theo revisionNumber giảm dần)"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/PaginationResponse'
+              type: object
+              required:
+                - items
+                - page
+                - size
+                - totalItems
+                - totalPages
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - id
+                      - revisionNumber
+                      - targetType
+                      - targetId
+                      - titleSnapshot
+                      - bodySnapshot
+                      - images
+                      - editedBy
+                      - createdAt
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "11223344-5566-4788-99aa-bbccddeeff00"
+                      revisionNumber:
+                        type: integer
+                        minimum: 1
+                        description: "Số thứ tự phiên bản tăng dần 1, 2, 3... (ánh xạ cột number trong bảng revisions)"
+                        example: 2
+                      targetType:
+                        type: string
+                        enum: [QUESTION, ARTICLE, COMMENT]
+                        example: "ARTICLE"
+                      targetId:
+                        type: string
+                        format: uuid
+                        example: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                      titleSnapshot:
+                        type: ["string", "null"]
+                        maxLength: 300
+                        description: "Bản chụp tiêu đề tại thời điểm chỉnh sửa (null nếu targetType là COMMENT)"
+                        example: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà (Cập nhật 2026)"
+                      bodySnapshot:
+                        type: string
+                        maxLength: 50000
+                        description: "Toàn văn nội dung (body của Question/Article hoặc content của Comment) tại phiên bản này"
+                        example: "## 1. Tổng quan\nCập nhật hướng dẫn đo huyết áp chuẩn tại nhà hai lần mỗi ngày..."
+                      images:
+                        type: array
+                        maxItems: 20
+                        description: "Snapshot danh sách hình ảnh đính kèm tại phiên bản này (dựng từ mảng image_ids, bao gồm cả ảnh hiện đang DETACHED theo BR-21)"
+                        items:
+                          $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                      editedBy:
+                        $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                      createdAt:
+                        type: string
+                        format: date-time
+                        example: "2026-11-21T07:15:00Z"
+            examples:
+              articleRevisions:
+                value:
+                  items:
+                    - id: "11223344-5566-4788-99aa-bbccddeeff00"
+                      revisionNumber: 2
+                      targetType: "ARTICLE"
+                      targetId: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                      titleSnapshot: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà (Cập nhật 2026)"
+                      bodySnapshot: "## 1. Tổng quan\nCập nhật hướng dẫn đo huyết áp chuẩn tại nhà hai lần mỗi ngày..."
+                      images: []
+                      editedBy:
+                        id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                        username: "bs_nguyenvananh"
+                        displayName: "BS. Nguyễn Văn Anh"
+                        avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                        verifiedDoctor: true
+                      createdAt: "2026-11-21T07:15:00Z"
+                    - id: "22334455-6677-4899-8abb-ccddeeff0011"
+                      revisionNumber: 1
+                      targetType: "ARTICLE"
+                      targetId: "f1e2d3c4-b5a6-7980-8a2b-3c4d5e6f7a8b"
+                      titleSnapshot: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                      bodySnapshot: "## 1. Tổng quan về tăng huyết áp\nTăng huyết áp được chẩn đoán khi huyết áp tâm thu >= 140 mmHg..."
+                      images:
+                        - imageId: "e4f5a6b7-c8d9-4e1f-8a3b-4c5d6e7f8a9b"
+                          originalUrl: "https://media.mediq.health/images/original/e4f5a6b7.jpg"
+                          displayUrl: "https://media.mediq.health/images/display/e4f5a6b7.webp"
+                          thumbnailUrl: "https://media.mediq.health/images/thumbnail/e4f5a6b7.webp"
+                      editedBy:
+                        id: "a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d"
+                        username: "bs_nguyenvananh"
+                        displayName: "BS. Nguyễn Văn Anh"
+                        avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                        verifiedDoctor: true
+                      createdAt: "2026-11-20T14:00:00Z"
+                  page: 1
+                  size: 20
+                  totalItems: 2
+                  totalPages: 1
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/images:
+  post:
+    summary: Tải lên hình ảnh đa hình tạm thời (PENDING) lưu trữ trên MinIO
+    description: |
+      Tải lên một tệp hình ảnh minh họa độc lập trước khi gắn vào `Question` (tối đa 5 ảnh), `Article` (tối đa 20 ảnh) hoặc `Comment` (tối đa 3 ảnh) theo `REQ-SOC-020` và `SD-SOC-01`.
+      - **Định dạng & dung lượng (`CI-05`, `NFR-04.11`, `NFR-06.13`):** Chỉ chấp nhận `JPEG`, `PNG`, `WEBP` hoặc `GIF tĩnh` (xác thực MIME type, magic bytes qua Apache Tika và cấu trúc ảnh thực tế; từ chối GIF động), dung lượng tối đa **10 MB** (`10.485.760` bytes).
+      - **Hạn mức chờ (`NFR-06.18`):** Mỗi tài khoản chỉ được giữ tối đa **20 ảnh `PENDING`** đồng thời; vượt quá trả `422 VALIDATION_FAILED` với mã lỗi trường `TOO_MANY_PENDING_IMAGES`.
+      - **Xử lý biến thể MinIO (`MN-01`, `NFR-10.2`, `03-Content-Image.md`):** Tự động sinh 3 biến thể (`original`, `display` cạnh dài tối đa 1920px, `thumbnail` cạnh dài tối đa 400px). Nếu lỗi ghi MinIO hoặc DB, thực hiện `compensation cleanup` xóa tệp dở dang trước khi trả `500 INTERNAL_ERROR` (`NFR-10.6`).
+      - Ảnh `PENDING` quá 1 giờ không được gắn vào nội dung sẽ chuyển sang `ORPHANED` và bị dọn dẹp bởi Scheduled Job `ORPHAN_IMAGE_CLEANUP` (`FR-13`, `MN-03`, `05-Governance-Jobs-Audit.md`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: uploadImage
+    tags:
+      - Questions
+      - Articles
+      - Comments
+    x-api-id: API-SOC-24
+    x-req: REQ-SOC-020
+    x-uc: UC-SOC-020
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - file
+            properties:
+              file:
+                type: string
+                format: binary
+                description: "Tệp hình ảnh đơn lẻ (JPEG, PNG, WEBP hoặc GIF tĩnh; dung lượng 1..10.485.760 bytes)"
+          encoding:
+            file:
+              contentType: image/jpeg, image/png, image/webp, image/gif
+          examples:
+            uploadMedicalImage:
+              summary: "Tải lên một ảnh minh họa JPEG hợp lệ (thay placeholder bằng luồng nhị phân thực tế)"
+              value:
+                file: "<binary JPEG image bytes>"
+    responses:
+      '201':
+        description: "Tải ảnh thành công, trả về ImageInfo và imageId ở trạng thái PENDING"
+        content:
+          application/json:
+            schema:
+              $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+            examples:
+              pendingImage:
+                value:
+                  imageId: "d3e4f5a6-b7c8-4d0e-9f2a-3b4c5d6e7f8a"
+                  originalUrl: "https://media.mediq.health/images/original/d3e4f5a6.jpg"
+                  displayUrl: "https://media.mediq.health/images/display/d3e4f5a6.webp"
+                  thumbnailUrl: "https://media.mediq.health/images/thumbnail/d3e4f5a6.webp"
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'

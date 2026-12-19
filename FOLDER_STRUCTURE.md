@@ -68,5 +68,5 @@ src/
 | :--- | :--- |
 | Screen layout and states | `MediQ-Docs/System-Analysis-And-Design/06-UX-UI-Design/03-Wireframes/` and `Screen-Inventory.md` |
 | Navigation and route tree | `.../02-UX-Flow-And-Sitemap/Sitemap-Information-Architecture.md` |
-| API paths and types | `MediQ-Docs/Architecture-And-Database-Design/04-API-Specification/openapi.yaml` |
+| API paths and types | `api-spec/openapi.yaml` |
 | Error codes to handle | `MediQ-Backend/ERROR_CODES.md` |

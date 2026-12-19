@@ -1,0 +1,311 @@
+# =============================================================================
+# Dự án: MediQ — Mạng xã hội Hỏi & Đáp Y tế
+# Học phần: SE214 - Công nghệ Phần mềm Chuyên sâu
+# Giai đoạn: Phase 4 — Architecture & Database Design
+# Hợp đồng API: openapi.yaml (File gốc toàn hệ thống — 84 operations)
+# Tiêu chuẩn: OpenAPI 3.1.0, RFC 7807, SRS mục 3.1.3 & 3.1.4
+# =============================================================================
+
+openapi: 3.1.0
+info:
+  title: MediQ Platform REST API
+  version: 1.0.0
+  description: |
+    # MediQ — Mạng xã hội Hỏi & Đáp Y tế (Medical Q&A Social Network)
+    Tài liệu đặc tả hợp đồng giao diện lập trình ứng dụng chính thức (REST API Specification) tuân thủ tiêu chuẩn **OpenAPI 3.1.0**.
+
+    ### Quy chuẩn kỹ thuật:
+    - **Tiền tố đường dẫn:** Mọi endpoint đều có tiền tố `/api/v1` (riêng quản trị bắt đầu bằng `/api/v1/admin`).
+    - **Định dạng dữ liệu:** `application/json; charset=UTF-8` (ngoại lệ upload tệp dùng `multipart/form-data`).
+    - **Tên trường JSON:** Chuẩn `camelCase` (ví dụ: `userId`, `originalUrl`, `createdAt`).
+    - **Giá trị Enum:** Chuẩn `UPPER_SNAKE_CASE` (ví dụ: `NORMAL_USER`, `VERIFIED_DOCTOR`, `PENDING`).
+    - **Thời gian:** Chuẩn ISO 8601 UTC kết thúc bằng `Z` (ví dụ: `2026-11-21T10:00:00Z`).
+    - **Xác thực:** JWT Access Token gửi qua Header `Authorization: Bearer <accessToken>`; Refresh Token lưu trữ qua HttpOnly Cookie.
+    - **Chuẩn lỗi:** Chuẩn hóa toàn hệ thống theo RFC 7807 và SRS mục 3.1.4.4 (`ErrorResponse`, `FieldErrorItem`).
+    - **Phân trang:** Hỗ trợ phân trang con trỏ (Cursor-based) cho Feeds/Comments/Notifications và phân trang theo trang (Offset-based) cho Quản trị/Tìm kiếm (NFR-01.3 & SRS 3.1.4.3).
+  contact:
+    name: "Nhóm 12 — SE214.P11"
+    url: "https://github.com/Team12-SE214-R11/MediQ-Docs"
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Máy chủ phát triển cục bộ (Local Development Server)
+  - url: https://staging.mediq.health/api/v1
+    description: Máy chủ kiểm thử tích hợp (Staging Environment)
+  - url: https://api.mediq.health/api/v1
+    description: Cổng API chính thức (Production Gateway)
+
+tags:
+  - name: Auth
+    description: "Xác thực tài khoản, phiên đăng nhập, 2FA TOTP và Passkey WebAuthn (17 endpoints)"
+  - name: Users
+    description: "Quản lý hồ sơ cá nhân, đổi ảnh đại diện và thiết lập tài khoản (6 endpoints)"
+  - name: Doctor Verification
+    description: "Quy trình nộp, xét duyệt, thu hồi hồ sơ xác minh danh tính bác sĩ (14 endpoints)"
+  - name: Questions
+    description: "Đặt câu hỏi y tế cộng đồng, xem chi tiết và quản lý vòng đời câu hỏi (5 endpoints)"
+  - name: Articles
+    description: "Bài viết y khoa chuyên sâu độc quyền bởi Bác sĩ đã xác minh (5 endpoints)"
+  - name: Comments
+    description: "Thảo luận, bình luận và trả lời phân cấp trên câu hỏi và bài viết (5 endpoints)"
+  - name: Social
+    description: "Tương tác cộng đồng: Đánh giá hữu ích (Vote Up/Down) và Lưu trữ (Bookmark) (5 endpoints)"
+  - name: Tags
+    description: "Danh mục chuyên khoa y tế và phân loại nội dung"
+  - name: Search
+    description: "Tìm kiếm toàn văn (FTS) đa tiêu chí và duyệt theo chuyên khoa (2 endpoints)"
+  - name: Notifications
+    description: "Trung tâm thông báo đẩy và đánh dấu trạng thái đã đọc (4 endpoints)"
+  - name: Administration
+    description: "Bảng điều khiển quản trị, xử lý báo cáo vi phạm, quản lý người dùng và Tag (16 endpoints)"
+  - name: Audit
+    description: "Truy vết nhật ký kiểm toán hệ thống (1 endpoint)"
+
+security:
+  - bearerAuth: []
+
+paths:
+  # ---------------------------------------------------------------------------
+  # 1. Phân hệ Xác thực & Phân quyền (Authentication & Authorization - 17 endpoints)
+  # File: paths/auth.yaml
+  # ---------------------------------------------------------------------------
+  /auth/register:
+    $ref: './paths/auth.yaml#/~1auth~1register'
+  /auth/verify-email:
+    $ref: './paths/auth.yaml#/~1auth~1verify-email'
+  /auth/resend-verification:
+    $ref: './paths/auth.yaml#/~1auth~1resend-verification'
+  /auth/login:
+    $ref: './paths/auth.yaml#/~1auth~1login'
+  /auth/logout:
+    $ref: './paths/auth.yaml#/~1auth~1logout'
+  /auth/refresh:
+    $ref: './paths/auth.yaml#/~1auth~1refresh'
+  /auth/forgot-password:
+    $ref: './paths/auth.yaml#/~1auth~1forgot-password'
+  /auth/reset-password:
+    $ref: './paths/auth.yaml#/~1auth~1reset-password'
+  /auth/2fa:
+    $ref: './paths/auth.yaml#/~1auth~12fa'
+  /auth/2fa/verify:
+    $ref: './paths/auth.yaml#/~1auth~12fa~1verify'
+  /auth/passkey/login:
+    $ref: './paths/auth.yaml#/~1auth~1passkey~1login'
+  /auth/passkey/challenge:
+    $ref: './paths/auth.yaml#/~1auth~1passkey~1challenge'
+  /auth/passkey/register:
+    $ref: './paths/auth.yaml#/~1auth~1passkey~1register'
+  /auth/passkeys:
+    $ref: './paths/auth.yaml#/~1auth~1passkeys'
+  /auth/passkeys/{id}:
+    $ref: './paths/auth.yaml#/~1auth~1passkeys~1{id}'
+  /auth/password:
+    $ref: './paths/auth.yaml#/~1auth~1password'
+
+  # ---------------------------------------------------------------------------
+  # 2. Phân hệ Quản lý Người dùng (User Management - 6 endpoints)
+  # File: paths/users.yaml
+  # ---------------------------------------------------------------------------
+  /users/me:
+    $ref: './paths/users.yaml#/~1users~1me'
+  /users/me/avatar:
+    $ref: './paths/users.yaml#/~1users~1me~1avatar'
+  /users/{userId}:
+    $ref: './paths/users.yaml#/~1users~1{userId}'
+
+  # ---------------------------------------------------------------------------
+  # 3. Phân hệ Xác minh Bác sĩ (Doctor Verification - 14 endpoints)
+  # File: paths/doctor-verification.yaml
+  # ---------------------------------------------------------------------------
+  /verification-requests:
+    $ref: './paths/doctor-verification.yaml#/~1verification-requests'
+  /verification-requests/resubmissions:
+    $ref: './paths/doctor-verification.yaml#/~1verification-requests~1resubmissions'
+  /verification-requests/updates:
+    $ref: './paths/doctor-verification.yaml#/~1verification-requests~1updates'
+  /verification-requests/status:
+    $ref: './paths/doctor-verification.yaml#/~1verification-requests~1status'
+  /verification-requests/history:
+    $ref: './paths/doctor-verification.yaml#/~1verification-requests~1history'
+  /admin/verification-requests:
+    $ref: './paths/doctor-verification.yaml#/~1admin~1verification-requests'
+  /admin/verification-requests/{requestId}:
+    $ref: './paths/doctor-verification.yaml#/~1admin~1verification-requests~1{requestId}'
+  /admin/verification-requests/{requestId}/approve:
+    $ref: './paths/doctor-verification.yaml#/~1admin~1verification-requests~1{requestId}~1approve'
+  /admin/verification-requests/{requestId}/reject:
+    $ref: './paths/doctor-verification.yaml#/~1admin~1verification-requests~1{requestId}~1reject'
+  /admin/verification-requests/{requestId}/revoke:
+    $ref: './paths/doctor-verification.yaml#/~1admin~1verification-requests~1{requestId}~1revoke'
+  /admin/verification-requests/{requestId}/reopen:
+    $ref: './paths/doctor-verification.yaml#/~1admin~1verification-requests~1{requestId}~1reopen'
+  /doctors/{userId}:
+    $ref: './paths/doctor-verification.yaml#/~1doctors~1{userId}'
+  /doctors/{userId}/articles:
+    $ref: './paths/doctor-verification.yaml#/~1doctors~1{userId}~1articles'
+  /doctors/me/visibility:
+    $ref: './paths/doctor-verification.yaml#/~1doctors~1me~1visibility'
+
+  # ---------------------------------------------------------------------------
+  # 4. Phân hệ Nội dung & Đa phương tiện (Content & Media - 13 endpoints)
+  # File: paths/content.yaml
+  # ---------------------------------------------------------------------------
+  /questions:
+    $ref: './paths/content.yaml#/~1questions'
+  /questions/{questionId}:
+    $ref: './paths/content.yaml#/~1questions~1{questionId}'
+  /articles:
+    $ref: './paths/content.yaml#/~1articles'
+  /articles/{articleId}:
+    $ref: './paths/content.yaml#/~1articles~1{articleId}'
+  /tags:
+    $ref: './paths/content.yaml#/~1tags'
+  /revisions:
+    $ref: './paths/content.yaml#/~1revisions'
+  /images:
+    $ref: './paths/content.yaml#/~1images'
+
+  # ---------------------------------------------------------------------------
+  # 5. Phân hệ Tương tác Xã hội & Thảo luận (Social & Comments - 10 endpoints)
+  # File: paths/social.yaml
+  # ---------------------------------------------------------------------------
+  /comments:
+    $ref: './paths/social.yaml#/~1comments'
+  /comments/{commentId}:
+    $ref: './paths/social.yaml#/~1comments~1{commentId}'
+  /comments/{commentId}/replies:
+    $ref: './paths/social.yaml#/~1comments~1{commentId}~1replies'
+  /articles/{articleId}/vote:
+    $ref: './paths/social.yaml#/~1articles~1{articleId}~1vote'
+  /comments/{commentId}/vote:
+    $ref: './paths/social.yaml#/~1comments~1{commentId}~1vote'
+  /bookmarks:
+    $ref: './paths/social.yaml#/~1bookmarks'
+
+  # ---------------------------------------------------------------------------
+  # 6. Phân hệ Tìm kiếm & Khám phá (Search & Discovery - 2 endpoints)
+  # File: paths/search.yaml
+  # ---------------------------------------------------------------------------
+  /search:
+    $ref: './paths/search.yaml#/~1search'
+  /tags/{tagId}/contents:
+    $ref: './paths/search.yaml#/~1tags~1{tagId}~1contents'
+
+  # ---------------------------------------------------------------------------
+  # 7. Phân hệ Thông báo Đẩy (Notifications - 4 endpoints)
+  # File: paths/notifications.yaml
+  # ---------------------------------------------------------------------------
+  /notifications:
+    $ref: './paths/notifications.yaml#/~1notifications'
+  /notifications/unread-count:
+    $ref: './paths/notifications.yaml#/~1notifications~1unread-count'
+  /notifications/{notificationId}/read:
+    $ref: './paths/notifications.yaml#/~1notifications~1{notificationId}~1read'
+  /notifications/read-all:
+    $ref: './paths/notifications.yaml#/~1notifications~1read-all'
+
+  # ---------------------------------------------------------------------------
+  # 8. Phân hệ Quản trị & Kiểm duyệt (Administration & Moderation - 18 endpoints)
+  # File: paths/admin.yaml
+  # ---------------------------------------------------------------------------
+  /reports:
+    $ref: './paths/admin.yaml#/~1reports'
+  /admin/reports:
+    $ref: './paths/admin.yaml#/~1admin~1reports'
+  /admin/reports/{reportId}:
+    $ref: './paths/admin.yaml#/~1admin~1reports~1{reportId}'
+  /admin/reports/{reportId}/review:
+    $ref: './paths/admin.yaml#/~1admin~1reports~1{reportId}~1review'
+  /admin/reports/{reportId}/resolve:
+    $ref: './paths/admin.yaml#/~1admin~1reports~1{reportId}~1resolve'
+  /admin/reports/{reportId}/reject:
+    $ref: './paths/admin.yaml#/~1admin~1reports~1{reportId}~1reject'
+  /admin/reports/{reportId}/reopen:
+    $ref: './paths/admin.yaml#/~1admin~1reports~1{reportId}~1reopen'
+  /admin/reports/{reportId}/images:
+    $ref: './paths/admin.yaml#/~1admin~1reports~1{reportId}~1images'
+  /admin/content-removals:
+    $ref: './paths/admin.yaml#/~1admin~1content-removals'
+  /admin/accounts:
+    $ref: './paths/admin.yaml#/~1admin~1accounts'
+  /admin/accounts/{userId}:
+    $ref: './paths/admin.yaml#/~1admin~1accounts~1{userId}'
+  /admin/accounts/{userId}/suspend:
+    $ref: './paths/admin.yaml#/~1admin~1accounts~1{userId}~1suspend'
+  /admin/accounts/{userId}/unsuspend:
+    $ref: './paths/admin.yaml#/~1admin~1accounts~1{userId}~1unsuspend'
+  /admin/tags:
+    $ref: './paths/admin.yaml#/~1admin~1tags'
+  /admin/tags/{tagId}:
+    $ref: './paths/admin.yaml#/~1admin~1tags~1{tagId}'
+  /admin/dashboard:
+    $ref: './paths/admin.yaml#/~1admin~1dashboard'
+  /admin/me:
+    $ref: './paths/admin.yaml#/~1admin~1me'
+  /admin/audit-logs:
+    $ref: './paths/admin.yaml#/~1admin~1audit-logs'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      $ref: './components/common.yaml#/components/securitySchemes/bearerAuth'
+    cookieAuth:
+      $ref: './components/common.yaml#/components/securitySchemes/cookieAuth'
+
+  schemas:
+    FieldErrorItem:
+      $ref: './components/common.yaml#/components/schemas/FieldErrorItem'
+    ErrorResponse:
+      $ref: './components/common.yaml#/components/schemas/ErrorResponse'
+    PageMetadata:
+      $ref: './components/common.yaml#/components/schemas/PageMetadata'
+    PaginationResponse:
+      $ref: './components/common.yaml#/components/schemas/PaginationResponse'
+    CursorMetadata:
+      $ref: './components/common.yaml#/components/schemas/CursorMetadata'
+    CursorPaginationResponse:
+      $ref: './components/common.yaml#/components/schemas/CursorPaginationResponse'
+    AuthorSummary:
+      $ref: './components/common.yaml#/components/schemas/AuthorSummary'
+    TagSummary:
+      $ref: './components/common.yaml#/components/schemas/TagSummary'
+    ImageInfo:
+      $ref: './components/common.yaml#/components/schemas/ImageInfo'
+    AuditLogSummary:
+      $ref: './components/common.yaml#/components/schemas/AuditLogSummary'
+
+  parameters:
+    pageParam:
+      $ref: './components/common.yaml#/components/parameters/pageParam'
+    sizeParam:
+      $ref: './components/common.yaml#/components/parameters/sizeParam'
+    cursorParam:
+      $ref: './components/common.yaml#/components/parameters/cursorParam'
+    idParam:
+      $ref: './components/common.yaml#/components/parameters/idParam'
+    userIdParam:
+      $ref: './components/common.yaml#/components/parameters/userIdParam'
+    tagIdParam:
+      $ref: './components/common.yaml#/components/parameters/tagIdParam'
+
+  responses:
+    BadRequestError:
+      $ref: './components/common.yaml#/components/responses/BadRequestError'
+    UnauthorizedError:
+      $ref: './components/common.yaml#/components/responses/UnauthorizedError'
+    ForbiddenError:
+      $ref: './components/common.yaml#/components/responses/ForbiddenError'
+    NotFoundError:
+      $ref: './components/common.yaml#/components/responses/NotFoundError'
+    ConflictError:
+      $ref: './components/common.yaml#/components/responses/ConflictError'
+    ValidationError:
+      $ref: './components/common.yaml#/components/responses/ValidationError'
+    AccountLockedError:
+      $ref: './components/common.yaml#/components/responses/AccountLockedError'
+    TooManyRequestsError:
+      $ref: './components/common.yaml#/components/responses/TooManyRequestsError'
+    InternalServerError:
+      $ref: './components/common.yaml#/components/responses/InternalServerError'

@@ -1,0 +1,381 @@
+# =============================================================================
+# Dự án: MediQ — Mạng xã hội Hỏi & Đáp Y tế
+# Phân hệ: API Specification — Notifications (NTF)
+# File: 04-API-Specification/paths/notifications.yaml
+#
+# Phạm vi: 4 endpoints (API-NTF-01..04)
+# Tiêu chuẩn: OpenAPI 3.1.0, JSON camelCase, RFC 7807, SRS 3.1.3 & 3.1.4, STD-06, CLASS-04
+# =============================================================================
+
+/notifications:
+  get:
+    summary: Lấy danh sách thông báo của người dùng hiện tại (Cursor-based)
+    description: |
+      Trả về danh sách thông báo lưu trữ bền vững được gửi riêng cho tài khoản đang đăng nhập, sắp xếp theo `createdAt` giảm dần (mới nhất trước) và phân trang cursor-based tối đa 20 phần tử/trang (`REQ-NTF-001`, `SRS 3.1.4.3`, `NFR-01.3`).
+      - Hỗ trợ bộ lọc `status` nhận `ALL` (mặc định) hoặc `UNREAD` (`REQ-NTF-001`).
+      - Mỗi phần tử bao gồm đối tượng `target` phục vụ điều hướng đến nội dung liên quan (`REQ-NTF-004`). Nếu nội dung đích (hoặc root content của Comment) đã bị xóa mềm (`DELETED`), `target.contentAvailable = false` để client hiển thị cảnh báo `"Nội dung đã bị xoá"` thay vì điều hướng.
+      - Thông báo gửi cho bên bị báo cáo (`REPORT_AGAINST_YOU_RESOLVED`) tuyệt đối không tiết lộ danh tính Reporter (`NFR-05.7`).
+      - Tầng Service ánh xạ tên nội bộ trong bảng `notifications` (`04_social_notification.sql`: `REPLY_TO_COMMENT`; hai loại Report dùng chung tên với SRS; `related_type = DOCTOR_VERIFICATION`) sang đúng wire values đã công bố trong SRS (`COMMENT_REPLY`; `targetType = VERIFICATION`).
+      - Việc xem danh sách không tự động đổi trạng thái `UNREAD` sang `READ`.
+
+      **Quyền truy cập (RBAC & Ownership):** Chỉ `NORMAL_USER` và `VERIFIED_DOCTOR` (`Account.status = ACTIVE`) xem thông báo của chính mình (`NFR-05.6`).
+      - Tài khoản `ADMIN` không sử dụng nhóm API thông báo cá nhân (`403 ROLE_NOT_ALLOWED`, `BR-03`, `NFR-05.6`).
+    operationId: listNotifications
+    tags:
+      - Notifications
+    x-api-id: API-NTF-01
+    x-req:
+      - REQ-NTF-001
+      - REQ-NTF-004
+    x-uc:
+      - UC-NTF-001
+      - UC-NTF-004
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/cursorParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+      - name: status
+        in: query
+        required: false
+        description: "Bộ lọc trạng thái thông báo: ALL (tất cả, mặc định) hoặc UNREAD (chưa đọc)"
+        schema:
+          type: string
+          enum: [ALL, UNREAD]
+          default: ALL
+          example: "ALL"
+    responses:
+      '200':
+        description: "Lấy danh sách thông báo thành công"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/CursorPaginationResponse'
+              type: object
+              required:
+                - items
+                - size
+                - nextCursor
+                - hasMore
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - id
+                      - type
+                      - title
+                      - summary
+                      - status
+                      - target
+                      - createdAt
+                      - readAt
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "778899aa-bbcc-4dee-af00-112233445566"
+                      type:
+                        type: string
+                        description: "Loại sự kiện kích hoạt thông báo (11 wire values theo SRS 3.1.3.2 & 3.1.4.1; tầng DB ánh xạ tên nội bộ nếu khác biệt)"
+                        enum:
+                          - COMMENT_ON_QUESTION
+                          - COMMENT_ON_ARTICLE
+                          - COMMENT_REPLY
+                          - VERIFICATION_APPROVED
+                          - VERIFICATION_REJECTED
+                          - VERIFICATION_REVOKED
+                          - REPORT_CREATED
+                          - REPORT_RESOLVED
+                          - REPORT_REJECTED
+                          - REPORT_REOPENED
+                          - REPORT_AGAINST_YOU_RESOLVED
+                        example: "COMMENT_ON_QUESTION"
+                      title:
+                        type: string
+                        minLength: 1
+                        maxLength: 200
+                        example: "Có bình luận mới trên câu hỏi của bạn"
+                      summary:
+                        type: string
+                        minLength: 1
+                        maxLength: 500
+                        description: "Nội dung tóm tắt thông báo (kèm lý do từ chối/thu hồi nếu có; ẩn danh tính Reporter)"
+                        example: "BS. Nguyễn Văn Anh đã bình luận về câu hỏi của bạn."
+                      status:
+                        type: string
+                        enum: [UNREAD, READ]
+                        example: "UNREAD"
+                      target:
+                        type: object
+                        additionalProperties: false
+                        description: "Thông tin đích điều hướng của thông báo (REQ-NTF-004)"
+                        required:
+                          - targetType
+                          - targetId
+                          - rootType
+                          - rootId
+                          - contentAvailable
+                        properties:
+                          targetType:
+                            type: string
+                            enum: [QUESTION, ARTICLE, COMMENT, VERIFICATION, ACCOUNT]
+                            example: "COMMENT"
+                          targetId:
+                            type: string
+                            format: uuid
+                            example: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+                          rootType:
+                            type: ["string", "null"]
+                            enum: [QUESTION, ARTICLE, null]
+                            description: "Loại nội dung gốc chứa bình luận (chỉ có khi targetType = COMMENT; null với các loại khác)"
+                            example: "QUESTION"
+                          rootId:
+                            type: ["string", "null"]
+                            format: uuid
+                            description: "UUID của nội dung gốc chứa bình luận (chỉ có khi targetType = COMMENT; null với các loại khác)"
+                            example: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                          contentAvailable:
+                            type: boolean
+                            description: "true nếu đối tượng đích (và root content) còn ACTIVE và người dùng có quyền xem; false nếu đã DELETED"
+                            example: true
+                      createdAt:
+                        type: string
+                        format: date-time
+                        example: "2026-11-21T08:45:05Z"
+                      readAt:
+                        type: ["string", "null"]
+                        format: date-time
+                        description: "Thời điểm người dùng đánh dấu đã đọc lần đầu (null nếu vẫn đang UNREAD)"
+                        example: null
+            examples:
+              notificationsWithTargets:
+                summary: "Danh sách thông báo gồm phản hồi bình luận, báo cáo ẩn danh và nội dung đích đã bị xoá"
+                value:
+                  items:
+                    - id: "778899aa-bbcc-4dee-af00-112233445566"
+                      type: "COMMENT_REPLY"
+                      title: "Có phản hồi mới cho bình luận của bạn"
+                      summary: "BS. Nguyễn Văn Anh vừa phản hồi bình luận của bạn trong chủ đề đau vùng hố chậu phải."
+                      status: "UNREAD"
+                      target:
+                        targetType: "COMMENT"
+                        targetId: "d2e3f4a5-b6c7-4d9e-8f1a-2b3c4d5e6f7a"
+                        rootType: "QUESTION"
+                        rootId: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                        contentAvailable: true
+                      createdAt: "2026-11-21T08:50:00Z"
+                      readAt: null
+                    - id: "8899aabb-ccdd-4eef-9011-223344556677"
+                      type: "REPORT_AGAINST_YOU_RESOLVED"
+                      title: "Thông báo kết quả xử lý báo cáo vi phạm"
+                      summary: "Một báo cáo liên quan đến bình luận của bạn đã được quản trị viên xem xét và hoàn tất xử lý."
+                      status: "READ"
+                      target:
+                        targetType: "COMMENT"
+                        targetId: "e3f4a5b6-c7d8-4e9f-9a0b-1c2d3e4f5a6b"
+                        rootType: "ARTICLE"
+                        rootId: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                        contentAvailable: false
+                      createdAt: "2026-11-20T16:00:00Z"
+                      readAt: "2026-11-20T17:10:00Z"
+                  size: 20
+                  nextCursor: null
+                  hasMore: false
+                  totalItems: 2
+              emptyNotifications:
+                summary: "Chưa có thông báo nào"
+                value:
+                  items: []
+                  size: 20
+                  nextCursor: null
+                  hasMore: false
+                  totalItems: 0
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/notifications/unread-count:
+  get:
+    summary: Đếm số lượng thông báo chưa đọc (UNREAD)
+    description: |
+      Trả về tổng số thông báo hiện đang ở trạng thái `UNREAD` của chính tài khoản đang đăng nhập (`REQ-NTF-002`).
+      - Thao tác chỉ đọc, không làm thay đổi trạng thái hay nội dung bất kỳ thông báo nào.
+      - Hệ thống không đẩy realtime qua WebSocket; client gọi endpoint này khi tải giao diện hoặc làm mới (`FR-09`).
+
+      **Quyền truy cập (RBAC & Ownership):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`, `NFR-05.6`).
+    operationId: getUnreadNotificationCount
+    tags:
+      - Notifications
+    x-api-id: API-NTF-02
+    x-req: REQ-NTF-002
+    x-uc: UC-NTF-002
+    security:
+      - bearerAuth: []
+    responses:
+      '200':
+        description: "Số lượng thông báo chưa đọc của tài khoản hiện tại"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - unreadCount
+              properties:
+                unreadCount:
+                  type: integer
+                  minimum: 0
+                  description: "Tổng số thông báo đang ở trạng thái UNREAD"
+                  example: 3
+            examples:
+              hasUnread:
+                value:
+                  unreadCount: 3
+              allRead:
+                value:
+                  unreadCount: 0
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/notifications/{notificationId}/read:
+  patch:
+    summary: Đánh dấu một thông báo là đã đọc (READ)
+    description: |
+      Chuyển trạng thái một thông báo thuộc tài khoản đang đăng nhập từ `UNREAD` sang `READ` (`REQ-NTF-003`, `UC-NTF-003`, `UC-NTF-004`, `STD-06`).
+      - Chuyển trạng thái một chiều (`UNREAD -> READ`), không hỗ trợ đánh dấu ngược lại là chưa đọc (`FR-09`); gọi lại trên thông báo đã `READ` mang tính idempotent, giữ nguyên `readAt` đầu tiên và trả `200 OK` (`04-Social-Notification.md`).
+      - **Bảo mật chống lộ sự tồn tại (`REQ-NTF-003`, `NFR-05.6`):** Nếu `notificationId` không tồn tại HOẶC thuộc về tài khoản khác, server đều trả thống nhất `404 NOT_FOUND` (không trả `403`).
+
+      **Quyền truy cập (RBAC & Ownership):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`, chỉ chủ sở hữu thông báo).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`, `NFR-05.6`).
+    operationId: markNotificationAsRead
+    tags:
+      - Notifications
+    x-api-id: API-NTF-03
+    x-req: REQ-NTF-003
+    x-uc:
+      - UC-NTF-003
+      - UC-NTF-004
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: notificationId
+        in: path
+        required: true
+        description: "UUID của thông báo cần đánh dấu đã đọc"
+        schema:
+          type: string
+          format: uuid
+          example: "778899aa-bbcc-4dee-af00-112233445566"
+    responses:
+      '200':
+        description: "Đánh dấu thông báo đã đọc thành công"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - status
+                - readAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  example: "778899aa-bbcc-4dee-af00-112233445566"
+                status:
+                  type: string
+                  enum: [READ]
+                  example: "READ"
+                readAt:
+                  type: string
+                  format: date-time
+                  description: "Thời điểm đánh dấu đã đọc (ISO 8601 UTC)"
+                  example: "2026-11-21T09:00:00Z"
+            examples:
+              markedRead:
+                value:
+                  id: "778899aa-bbcc-4dee-af00-112233445566"
+                  status: "READ"
+                  readAt: "2026-11-21T09:00:00Z"
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/notifications/read-all:
+  post:
+    summary: Đánh dấu toàn bộ thông báo của người dùng là đã đọc
+    description: |
+      Chuyển tất cả các thông báo đang ở trạng thái `UNREAD` của chính tài khoản đang đăng nhập sang trạng thái `READ` trong một thao tác (`REQ-NTF-003`, nhánh `[A2]` của `UC-NTF-003`, `FR-09`).
+      - Không làm thay đổi nội dung, thời điểm tạo, `readAt` cũ của các thông báo đã đọc hoặc thông báo của các tài khoản khác (`NFR-05.6`).
+      - Mang tính idempotent: nếu không còn thông báo nào chưa đọc, trả về `200 OK` với `updatedCount = 0`.
+
+      **Quyền truy cập (RBAC & Ownership):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`, `NFR-05.6`).
+    operationId: markAllNotificationsAsRead
+    tags:
+      - Notifications
+    x-api-id: API-NTF-04
+    x-req: REQ-NTF-003
+    x-uc: UC-NTF-003
+    security:
+      - bearerAuth: []
+    responses:
+      '200':
+        description: "Đã đánh dấu toàn bộ thông báo chưa đọc thành đã đọc"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - updatedCount
+                - readAt
+              properties:
+                updatedCount:
+                  type: integer
+                  minimum: 0
+                  description: "Số lượng thông báo đã được chuyển từ UNREAD sang READ"
+                  example: 3
+                readAt:
+                  type: string
+                  format: date-time
+                  description: "Thời điểm hoàn tất đánh dấu đã đọc (ISO 8601 UTC)"
+                  example: "2026-11-21T09:05:00Z"
+            examples:
+              markedAllRead:
+                value:
+                  updatedCount: 3
+                  readAt: "2026-11-21T09:05:00Z"
+              alreadyAllRead:
+                value:
+                  updatedCount: 0
+                  readAt: "2026-11-21T09:05:00Z"
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'

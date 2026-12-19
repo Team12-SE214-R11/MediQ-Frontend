@@ -1,0 +1,420 @@
+# =============================================================================
+# Dự án: MediQ — Mạng xã hội Hỏi & Đáp Y tế
+# Phân hệ: API Specification — Search & Discovery (SOC)
+# File: 04-API-Specification/paths/search.yaml
+#
+# Phạm vi: 2 endpoints (API-SOC-22, API-SOC-23)
+# Tiêu chuẩn: OpenAPI 3.1.0, JSON camelCase, RFC 7807, SRS 3.1.3 & 3.1.4, SD-SOC-05
+# =============================================================================
+
+/search:
+  get:
+    summary: Tìm kiếm toàn cục đa tiêu chí FTS (Question, Article, Doctor, User, Tag)
+    description: |
+      Thực hiện tìm kiếm toàn văn (PostgreSQL Full-Text Search kết hợp `unaccent` và `pg_trgm` khớp một phần, không phân biệt hoa/thường) trên 4 nhóm thực thể và phân trang offset-based tối đa 20 kết quả/trang (`REQ-SOC-018`, `SD-SOC-05`, `SRS 3.1.4.3`, `02-Doctor-Verification-Search.md` Phần B).
+      - **Phạm vi tìm kiếm theo danh mục (`category`):**
+        - `QUESTIONS`: `title`, `body` và tên `Tag` gắn kèm của Question `ACTIVE`.
+        - `ARTICLES`: `title`, `body`, tên `Tag` gắn kèm và tên tác giả của Article `ACTIVE`.
+        - `DOCTORS`: `username`, `displayName` của bác sĩ thỏa mãn `BR-05` (`VERIFIED_DOCTOR` + `APPROVED`) và không ẩn hồ sơ (`hidden = false`, `BR-32`), tài khoản đang `ACTIVE`. Bác sĩ `SUSPENDED` không có trong `DOCTORS` (vẫn tìm được ở `USERS` kèm `suspended = true`).
+        - `USERS`: `username`, `displayName` của người dùng không phải `ADMIN` và chưa `DELETED`; tài khoản `SUSPENDED` vẫn hiển thị kèm cờ `suspended = true`.
+        - `TAGS`: tên `Tag` đang tồn tại (`deleted_at IS NULL`, `BR-17`).
+      - Loại bỏ hoàn toàn mọi nội dung `DELETED`, tài khoản `ADMIN` và `Tag` đã bị xóa. Sắp xếp theo độ liên quan giảm dần.
+      - **Ý nghĩa của `ALL` (mặc định):** `ALL` là kết quả **tổng hợp theo mức liên quan** của cả năm loại (`QUESTION`, `ARTICLE`, `DOCTOR`, `USER`, `TAG`), không phải danh sách đầy đủ mọi bản ghi khớp:
+        - Mỗi tài khoản chỉ xuất hiện một lần: bác sĩ thỏa điều kiện của `DOCTORS` hiển thị là `DOCTOR` và không lặp lại thành `USER`. `USERS` chọn riêng vẫn liệt kê mọi tài khoản không phải `ADMIN`, kể cả bác sĩ.
+        - Chỉ xử lý 100 kết quả đầu tiên (`page * size <= 100`). Trang vượt cửa sổ này trả `items = []`, `totalItems` và `totalPages` vẫn đúng. Muốn xem sâu hơn thì chọn một `category` cụ thể.
+        - Điểm `relevanceScore` giữa các loại có thang đo khác nhau, nên thứ tự giữa các loại chỉ mang tính tương đối; thứ tự trong cùng một loại mới đáng tin.
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` không được sử dụng Global Search (`403 ROLE_NOT_ALLOWED`, `BR-03`).
+    operationId: globalSearch
+    tags:
+      - Search
+    x-api-id: API-SOC-22
+    x-req: REQ-SOC-018
+    x-uc: UC-SOC-018
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: q
+        in: query
+        required: true
+        description: "Từ khóa tìm kiếm (bắt buộc, không rỗng sau trim theo NFR-06.3; hỗ trợ tìm bỏ dấu tiếng Việt)"
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: '\S'
+          example: "tăng huyết áp"
+      - name: category
+        in: query
+        required: false
+        description: "Bộ lọc danh mục kết quả tìm kiếm (mặc định ALL theo REQ-SOC-018 & SD-SOC-05). ALL là kết quả tổng hợp theo mức liên quan, không liệt kê đầy đủ mọi bản ghi: tối đa 100 kết quả đầu, không lặp bác sĩ thành USER, thứ tự giữa các loại chỉ tương đối; xem mô tả endpoint"
+        schema:
+          type: string
+          enum: [ALL, QUESTIONS, ARTICLES, DOCTORS, USERS, TAGS]
+          default: ALL
+          example: "ALL"
+      - $ref: '../components/common.yaml#/components/parameters/pageParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+    responses:
+      '200':
+        description: "Danh sách kết quả tìm kiếm sắp xếp theo độ liên quan giảm dần (trả mảng rỗng nếu không có kết quả hoặc page > totalPages)"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/PaginationResponse'
+              type: object
+              required:
+                - items
+                - page
+                - size
+                - totalItems
+                - totalPages
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  description: "Danh sách phần tử kết quả đa hình theo resultType"
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - resultType
+                      - id
+                      - relevanceScore
+                    properties:
+                      resultType:
+                        type: string
+                        enum: [QUESTION, ARTICLE, DOCTOR, USER, TAG]
+                        description: "Loại thực thể của mục kết quả tìm kiếm"
+                        example: "ARTICLE"
+                      id:
+                        type: string
+                        format: uuid
+                        example: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                      relevanceScore:
+                        type: number
+                        format: float
+                        minimum: 0
+                        description: "Điểm độ liên quan do PostgreSQL FTS/trigram tính toán"
+                        example: 0.875
+                      title:
+                        type: ["string", "null"]
+                        description: "Tiêu đề (có khi resultType là QUESTION hoặc ARTICLE)"
+                        example: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                      excerpt:
+                        type: ["string", "null"]
+                        description: "Đoạn trích tóm tắt nội dung khớp từ khóa không chứa Markdown (có khi resultType là QUESTION hoặc ARTICLE)"
+                        example: "Tăng huyết áp là yếu tố nguy cơ hàng đầu gây đột quỵ..."
+                      author:
+                        description: "Thông tin tác giả kèm cờ verifiedDoctor suy diễn theo BR-05 (có khi resultType là QUESTION hoặc ARTICLE)"
+                        oneOf:
+                          - $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                          - type: "null"
+                      tags:
+                        type: ["array", "null"]
+                        description: "Danh sách Tag gắn kèm (có khi resultType là QUESTION hoặc ARTICLE)"
+                        items:
+                          $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                      username:
+                        type: ["string", "null"]
+                        description: "Tên đăng nhập (có khi resultType là DOCTOR hoặc USER)"
+                        example: null
+                      displayName:
+                        type: ["string", "null"]
+                        description: "Tên hiển thị (có khi resultType là DOCTOR hoặc USER)"
+                        example: null
+                      avatarUrl:
+                        type: ["string", "null"]
+                        format: uri
+                        description: "URL ảnh đại diện thu nhỏ (có khi resultType là DOCTOR hoặc USER)"
+                        example: null
+                      verifiedDoctor:
+                        type: ["boolean", "null"]
+                        description: "Cờ bác sĩ xác minh suy diễn theo BR-05 (có khi resultType là DOCTOR hoặc USER)"
+                        example: null
+                      suspended:
+                        type: ["boolean", "null"]
+                        description: "true nếu tài khoản đang bị tạm khóa SUSPENDED (có khi resultType là DOCTOR hoặc USER; với DOCTOR luôn là false vì bác sĩ SUSPENDED không nằm trong DOCTORS)"
+                        example: null
+                      specialty:
+                        type: ["string", "null"]
+                        description: "Chuyên khoa chính của bác sĩ (có khi resultType là DOCTOR)"
+                        example: null
+                      tagName:
+                        type: ["string", "null"]
+                        description: "Tên thẻ chuyên khoa (có khi resultType là TAG)"
+                        example: null
+                      createdAt:
+                        type: ["string", "null"]
+                        format: date-time
+                        example: "2026-11-20T14:00:00Z"
+            examples:
+              mixedResults:
+                summary: "Kết quả tìm kiếm đa danh mục (Article, Doctor, User đang SUSPENDED, Tag)"
+                value:
+                  items:
+                    - resultType: "ARTICLE"
+                      id: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                      relevanceScore: 0.92
+                      title: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                      excerpt: "Tăng huyết áp là yếu tố nguy cơ hàng đầu gây đột quỵ và bệnh mạch vành..."
+                      author:
+                        id: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                        username: "bs_nguyenvananh"
+                        displayName: "BS. Nguyễn Văn Anh"
+                        avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                        verifiedDoctor: true
+                      tags:
+                        - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                          name: "Tim mạch"
+                      username: null
+                      displayName: null
+                      avatarUrl: null
+                      verifiedDoctor: null
+                      suspended: null
+                      specialty: null
+                      tagName: null
+                      createdAt: "2026-11-20T14:00:00Z"
+                    - resultType: "DOCTOR"
+                      id: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                      relevanceScore: 0.81
+                      title: null
+                      excerpt: null
+                      author: null
+                      tags: null
+                      username: "bs_nguyenvananh"
+                      displayName: "BS. Nguyễn Văn Anh"
+                      avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                      verifiedDoctor: true
+                      suspended: false
+                      specialty: "Tim mạch can thiệp"
+                      tagName: null
+                      createdAt: "2026-10-05T08:00:00Z"
+                    - resultType: "USER"
+                      id: "c4d5e6f7-a8b9-0c1d-2e3f-4a5b6c7d8e9f"
+                      relevanceScore: 0.64
+                      title: null
+                      excerpt: null
+                      author: null
+                      tags: null
+                      username: "minh_huyetap"
+                      displayName: "Trần Minh"
+                      avatarUrl: null
+                      verifiedDoctor: false
+                      suspended: true
+                      specialty: null
+                      tagName: null
+                      createdAt: "2026-10-12T09:00:00Z"
+                    - resultType: "TAG"
+                      id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                      relevanceScore: 0.58
+                      title: null
+                      excerpt: null
+                      author: null
+                      tags: null
+                      username: null
+                      displayName: null
+                      avatarUrl: null
+                      verifiedDoctor: null
+                      suspended: null
+                      specialty: null
+                      tagName: "Tim mạch"
+                      createdAt: "2026-10-01T00:00:00Z"
+                  page: 1
+                  size: 20
+                  totalItems: 4
+                  totalPages: 1
+              emptyResults:
+                summary: "Không có kết quả khớp hoặc page vượt quá totalPages"
+                value:
+                  items: []
+                  page: 1
+                  size: 20
+                  totalItems: 0
+                  totalPages: 0
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/tags/{tagId}/contents:
+  get:
+    summary: Duyệt danh sách câu hỏi và bài viết theo thẻ chuyên khoa Tag (Cursor-based)
+    description: |
+      Trả về danh sách các `Question` và `Article` đang ở trạng thái `ACTIVE` có gắn thẻ `tagId`, sắp xếp theo `createdAt` giảm dần và phân trang cursor-based tối đa 20 phần tử/trang (`REQ-SOC-019`, `SRS 3.1.4.3`).
+      - Với `Tag` đã bị Admin xóa mềm trước đó (`deleted_at IS NOT NULL`, `BR-17`), nội dung cũ đã gắn thẻ này vẫn hiển thị được khi người dùng truy cập từ bài viết cũ; chỉ trả `404 NOT_FOUND` nếu `tagId` chưa từng tồn tại.
+      - Loại bỏ hoàn toàn mọi nội dung `DELETED`.
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: getContentsByTag
+    tags:
+      - Search
+      - Tags
+    x-api-id: API-SOC-23
+    x-req: REQ-SOC-019
+    x-uc: UC-SOC-019
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/tagIdParam'
+      - name: contentType
+        in: query
+        required: false
+        description: "Lọc loại nội dung trả về theo Tag"
+        schema:
+          type: string
+          enum: [ALL, QUESTION, ARTICLE]
+          default: ALL
+          example: "ALL"
+      - $ref: '../components/common.yaml#/components/parameters/cursorParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+    responses:
+      '200':
+        description: "Danh sách nội dung ACTIVE gắn thẻ chuyên khoa theo thứ tự createdAt giảm dần"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/CursorPaginationResponse'
+              type: object
+              required:
+                - tag
+                - items
+                - size
+                - nextCursor
+                - hasMore
+              properties:
+                tag:
+                  $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - contentType
+                      - id
+                      - title
+                      - excerpt
+                      - author
+                      - tags
+                      - thumbnailUrl
+                      - commentCount
+                      - score
+                      - edited
+                      - bookmarked
+                      - createdAt
+                    properties:
+                      contentType:
+                        type: string
+                        enum: [QUESTION, ARTICLE]
+                        example: "ARTICLE"
+                      id:
+                        type: string
+                        format: uuid
+                        example: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                      title:
+                        type: string
+                        maxLength: 300
+                        example: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                      excerpt:
+                        type: string
+                        description: "Đoạn trích ngắn của nội dung không chứa định dạng Markdown"
+                        example: "Tăng huyết áp là yếu tố nguy cơ hàng đầu gây đột quỵ và bệnh mạch vành..."
+                      author:
+                        $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                      tags:
+                        type: array
+                        items:
+                          $ref: '../components/common.yaml#/components/schemas/TagSummary'
+                      thumbnailUrl:
+                        type: ["string", "null"]
+                        format: uri
+                        example: "https://media.mediq.health/images/thumbnail/e4f5a6b7.webp"
+                      commentCount:
+                        type: integer
+                        minimum: 0
+                        example: 11
+                      score:
+                        type: ["integer", "null"]
+                        description: "Điểm đánh giá (có với ARTICLE; null với QUESTION vì Question không hỗ trợ vote theo BR-18)"
+                        example: 40
+                      edited:
+                        type: boolean
+                        description: "true nếu nội dung đã từng được tác giả chỉnh sửa ít nhất 1 lần (SRS 3.1.3.1)"
+                        example: false
+                      bookmarked:
+                        type: boolean
+                        example: false
+                      createdAt:
+                        type: string
+                        format: date-time
+                        example: "2026-11-20T14:00:00Z"
+            examples:
+              tagFeed:
+                summary: "Danh sách kết hợp Article và Question cùng gắn thẻ Tim mạch"
+                value:
+                  tag:
+                    id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                    name: "Tim mạch"
+                  items:
+                    - contentType: "ARTICLE"
+                      id: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                      title: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                      excerpt: "Tăng huyết áp là yếu tố nguy cơ hàng đầu gây đột quỵ và bệnh mạch vành..."
+                      author:
+                        id: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                        username: "bs_nguyenvananh"
+                        displayName: "BS. Nguyễn Văn Anh"
+                        avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                        verifiedDoctor: true
+                      tags:
+                        - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                          name: "Tim mạch"
+                      thumbnailUrl: "https://media.mediq.health/images/thumbnail/e4f5a6b7.webp"
+                      commentCount: 11
+                      score: 40
+                      edited: true
+                      bookmarked: false
+                      createdAt: "2026-11-20T14:00:00Z"
+                    - contentType: "QUESTION"
+                      id: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                      title: "Huyết áp buổi sáng 138/88 mmHg ở tuổi 35 có cần dùng thuốc ngay không?"
+                      excerpt: "Em đo huyết áp tại nhà 3 ngày liên tiếp buổi sáng khoảng 138/88 mmHg..."
+                      author:
+                        id: "c4d5e6f7-a8b9-0c1d-2e3f-4a5b6c7d8e9f"
+                        username: "nguyenvanminh"
+                        displayName: "Nguyễn Văn Minh"
+                        avatarUrl: null
+                        verifiedDoctor: false
+                      tags:
+                        - id: "b8f72922-38e5-4a62-a567-93e506929c41"
+                          name: "Tim mạch"
+                      thumbnailUrl: null
+                      commentCount: 3
+                      score: null
+                      edited: false
+                      bookmarked: true
+                      createdAt: "2026-11-19T09:15:00Z"
+                  size: 20
+                  nextCursor: null
+                  hasMore: false
+                  totalItems: 2
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'

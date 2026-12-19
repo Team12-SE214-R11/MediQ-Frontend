@@ -1,0 +1,3981 @@
+# MediQ — Doctor Verification / OpenAPI3.1 (14 operations API-DV-01..14)
+#
+# SRS3.1.3.2,3.1.4; REQ-DV-001..011; SD-DV-01..03; BR-31..33
+# Path Item fragments; x-schemas là schema nội bộ, không phải endpoint.
+
+/verification-requests:
+  post:
+    summary: Nộp hồ sơ bác sĩ lần đầu
+    description: 'Loại NEW; chỉ role NORMAL_USER. Chỉ Account ACTIVE đúng role; kiểm tra lại quyền/trạng thái tại
+      thời điểm ghi. Multipart gồm 5 trường chuyên môn, certificateFiles và consentAccepted=true, không qua API-SOC-24.
+      Tối đa một PENDING mỗi Account kể cả request đồng thời: kiểm tra và ghi hồ sơ/history trong transaction có
+      ràng buộc duy nhất. Kiểm tra đầy đủ trước lưu tệp; lỗi DB rollback và dọn tệp vừa upload. Hồ sơ/minh chứng
+      cũ không bị sửa. Server ghi thời điểm và phiên bản đồng ý BR-31. Tệp lưu riêng, trong PENDING chưa purge,
+      APPROVED/REJECTED purge tối đa 30 ngày sau quyết định. Ghi SUBMITTED, không tạo Notification. Không có endpoint
+      tự huỷ PENDING trong SRS; CANCELLED do hệ thống khi revoke/xoá Account. Chỉ khi chưa từng nộp hồ sơ.'
+    operationId: submitVerificationRequest
+    tags:
+    - Doctor Verification
+    x-api-id: API-DV-01
+    x-req: REQ-DV-001
+    x-uc: UC-DV-001
+    security:
+    - bearerAuth: []
+    responses:
+      '201':
+        description: Tạo hồ sơ PENDING thành công.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/SubmissionResult'
+            examples:
+              submitted:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  type: NEW
+                  status: PENDING
+                  submittedAt: '2026-11-21T10:00:00Z'
+                  consentedAt: '2026-11-21T10:00:00Z'
+                  consentVersion: v1.0
+                  message: Hồ sơ đã được gửi và đang chờ duyệt.
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              required:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: licenseNumber
+                    code: REQUIRED
+                    message: Vui lòng nhập số giấy phép hành nghề.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              blank:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: professionalTitle
+                    code: BLANK
+                    message: Chức danh chuyên môn không được rỗng sau trim.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              tooLong:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: workplace
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Nơi công tác tối đa 200 ký tự.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              yearOutOfRange:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: practiceStartYear
+                    code: OUT_OF_RANGE
+                    message: Năm bắt đầu hành nghề phải từ 1900 đến năm hiện tại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              fileRequired:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles
+                    code: REQUIRED
+                    message: Vui lòng đính kèm từ 1 đến 5 ảnh giấy phép hoặc chứng chỉ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              tooManyFiles:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles
+                    code: TOO_MANY_ITEMS
+                    message: Mỗi hồ sơ chỉ đính kèm tối đa 5 tệp.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              unsupportedFile:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles[0]
+                    code: UNSUPPORTED_FILE_TYPE
+                    message: Chỉ chấp nhận JPEG, PNG, WEBP hoặc GIF tĩnh có MIME type và magic bytes hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              fileTooLarge:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles[0]
+                    code: FILE_TOO_LARGE
+                    message: Mỗi tệp tối đa 10485760 byte.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              consentMissing:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: consentAccepted
+                    code: REQUIRED
+                    message: Vui lòng xác nhận đồng ý hiển thị công khai theo BR-31.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              consentNotAccepted:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: consentAccepted
+                    code: INVALID_FORMAT
+                    message: consentAccepted phải là true để nộp hồ sơ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '409':
+        description: Không tạo hồ sơ vì điều kiện vòng đời không còn đúng.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VERIFICATION_ALREADY_PENDING:
+                value:
+                  status: 409
+                  code: VERIFICATION_ALREADY_PENDING
+                  message: Account đã có hồ sơ đang chờ duyệt.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              VERIFICATION_ALREADY_SUBMITTED:
+                value:
+                  status: 409
+                  code: VERIFICATION_ALREADY_SUBMITTED
+                  message: Account đã từng nộp hồ sơ. Vui lòng dùng chức năng nộp lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            $ref: '#/x-schemas/VerificationSubmission'
+          encoding:
+            certificateFiles:
+              contentType: image/jpeg, image/png, image/webp, image/gif
+          examples:
+            submission:
+              value:
+                licenseNumber: 012345/CCHN-1234
+                specialty: Tim mạch
+                professionalTitle: Bác sĩ chuyên khoa I
+                workplace: Bệnh viện Đại học Y Dược TP.HCM
+                practiceStartYear: 2016
+                consentAccepted: true
+                certificateFiles:
+                - <binary JPEG bytes>
+              summary: Ví dụ logic multipart; thay placeholder binary bằng byte ảnh thật ở phần certificateFiles.
+/verification-requests/resubmissions:
+  post:
+    summary: Nộp lại hồ sơ sau REJECTED/REVOKED
+    description: 'Loại RESUBMISSION; chỉ role NORMAL_USER. Chỉ Account ACTIVE đúng role; kiểm tra lại quyền/trạng
+      thái tại thời điểm ghi. Multipart gồm 5 trường chuyên môn, certificateFiles và consentAccepted=true, không
+      qua API-SOC-24. Tối đa một PENDING mỗi Account kể cả request đồng thời: kiểm tra và ghi hồ sơ/history trong
+      transaction có ràng buộc duy nhất. Kiểm tra đầy đủ trước lưu tệp; lỗi DB rollback và dọn tệp vừa upload. Hồ
+      sơ/minh chứng cũ không bị sửa. Server ghi thời điểm và phiên bản đồng ý BR-31. Tệp lưu riêng, trong PENDING
+      chưa purge, APPROVED/REJECTED purge tối đa 30 ngày sau quyết định. Ghi SUBMITTED, không tạo Notification.
+      Không có endpoint tự huỷ PENDING trong SRS; CANCELLED do hệ thống khi revoke/xoá Account. Chỉ khi đã có ít
+      nhất một hồ sơ REJECTED hoặc REVOKED.'
+    operationId: resubmitVerificationRequest
+    tags:
+    - Doctor Verification
+    x-api-id: API-DV-02
+    x-req: REQ-DV-002
+    x-uc: UC-DV-002
+    security:
+    - bearerAuth: []
+    responses:
+      '201':
+        description: Tạo hồ sơ PENDING thành công.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/SubmissionResult'
+            examples:
+              submitted:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  type: RESUBMISSION
+                  status: PENDING
+                  submittedAt: '2026-11-21T10:00:00Z'
+                  consentedAt: '2026-11-21T10:00:00Z'
+                  consentVersion: v1.0
+                  message: Hồ sơ đã được gửi và đang chờ duyệt.
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              required:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: licenseNumber
+                    code: REQUIRED
+                    message: Vui lòng nhập số giấy phép hành nghề.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              blank:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: professionalTitle
+                    code: BLANK
+                    message: Chức danh chuyên môn không được rỗng sau trim.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              tooLong:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: workplace
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Nơi công tác tối đa 200 ký tự.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              yearOutOfRange:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: practiceStartYear
+                    code: OUT_OF_RANGE
+                    message: Năm bắt đầu hành nghề phải từ 1900 đến năm hiện tại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              fileRequired:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles
+                    code: REQUIRED
+                    message: Vui lòng đính kèm từ 1 đến 5 ảnh giấy phép hoặc chứng chỉ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              tooManyFiles:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles
+                    code: TOO_MANY_ITEMS
+                    message: Mỗi hồ sơ chỉ đính kèm tối đa 5 tệp.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              unsupportedFile:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles[0]
+                    code: UNSUPPORTED_FILE_TYPE
+                    message: Chỉ chấp nhận JPEG, PNG, WEBP hoặc GIF tĩnh có MIME type và magic bytes hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              fileTooLarge:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles[0]
+                    code: FILE_TOO_LARGE
+                    message: Mỗi tệp tối đa 10485760 byte.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              consentMissing:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: consentAccepted
+                    code: REQUIRED
+                    message: Vui lòng xác nhận đồng ý hiển thị công khai theo BR-31.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              consentNotAccepted:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: consentAccepted
+                    code: INVALID_FORMAT
+                    message: consentAccepted phải là true để nộp hồ sơ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '409':
+        description: Không tạo hồ sơ vì điều kiện vòng đời không còn đúng.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VERIFICATION_ALREADY_PENDING:
+                value:
+                  status: 409
+                  code: VERIFICATION_ALREADY_PENDING
+                  message: Account đã có hồ sơ đang chờ duyệt.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              RESUBMISSION_NOT_ALLOWED:
+                value:
+                  status: 409
+                  code: RESUBMISSION_NOT_ALLOWED
+                  message: Account chưa có REJECTED/REVOKED. Vui lòng dùng chức năng nộp lần đầu.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            $ref: '#/x-schemas/VerificationSubmission'
+          encoding:
+            certificateFiles:
+              contentType: image/jpeg, image/png, image/webp, image/gif
+          examples:
+            submission:
+              value:
+                licenseNumber: 012345/CCHN-1234
+                specialty: Tim mạch
+                professionalTitle: Bác sĩ chuyên khoa I
+                workplace: Bệnh viện Đại học Y Dược TP.HCM
+                practiceStartYear: 2016
+                consentAccepted: true
+                certificateFiles:
+                - <binary JPEG bytes>
+              summary: Ví dụ logic multipart; thay placeholder binary bằng byte ảnh thật ở phần certificateFiles.
+/verification-requests/updates:
+  post:
+    summary: Gửi hồ sơ cập nhật thông tin bác sĩ
+    description: 'Loại UPDATE; chỉ role VERIFIED_DOCTOR. Chỉ Account ACTIVE đúng role; kiểm tra lại quyền/trạng
+      thái tại thời điểm ghi. Multipart gồm 5 trường chuyên môn, certificateFiles và consentAccepted=true, không
+      qua API-SOC-24. Tối đa một PENDING mỗi Account kể cả request đồng thời: kiểm tra và ghi hồ sơ/history trong
+      transaction có ràng buộc duy nhất. Kiểm tra đầy đủ trước lưu tệp; lỗi DB rollback và dọn tệp vừa upload. Hồ
+      sơ/minh chứng cũ không bị sửa. Server ghi thời điểm và phiên bản đồng ý BR-31. Tệp lưu riêng, trong PENDING
+      chưa purge, APPROVED/REJECTED purge tối đa 30 ngày sau quyết định. Ghi SUBMITTED, không tạo Notification.
+      Không có endpoint tự huỷ PENDING trong SRS; CANCELLED do hệ thống khi revoke/xoá Account. UPDATE giữ role/badge
+      VERIFIED_DOCTOR và Doctor Profile cũ cho đến approve; mọi trường và 1..5 tệp vẫn bắt buộc.'
+    operationId: updateVerificationInfo
+    tags:
+    - Doctor Verification
+    x-api-id: API-DV-03
+    x-req: REQ-DV-003
+    x-uc: UC-DV-003
+    security:
+    - bearerAuth: []
+    responses:
+      '201':
+        description: Tạo hồ sơ PENDING thành công.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/SubmissionResult'
+            examples:
+              submitted:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  type: UPDATE
+                  status: PENDING
+                  submittedAt: '2026-11-21T10:00:00Z'
+                  consentedAt: '2026-11-21T10:00:00Z'
+                  consentVersion: v1.0
+                  message: Hồ sơ đã được gửi và đang chờ duyệt.
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              required:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: licenseNumber
+                    code: REQUIRED
+                    message: Vui lòng nhập số giấy phép hành nghề.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              blank:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: professionalTitle
+                    code: BLANK
+                    message: Chức danh chuyên môn không được rỗng sau trim.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              tooLong:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: workplace
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Nơi công tác tối đa 200 ký tự.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              yearOutOfRange:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: practiceStartYear
+                    code: OUT_OF_RANGE
+                    message: Năm bắt đầu hành nghề phải từ 1900 đến năm hiện tại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              fileRequired:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles
+                    code: REQUIRED
+                    message: Vui lòng đính kèm từ 1 đến 5 ảnh giấy phép hoặc chứng chỉ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              tooManyFiles:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles
+                    code: TOO_MANY_ITEMS
+                    message: Mỗi hồ sơ chỉ đính kèm tối đa 5 tệp.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              unsupportedFile:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles[0]
+                    code: UNSUPPORTED_FILE_TYPE
+                    message: Chỉ chấp nhận JPEG, PNG, WEBP hoặc GIF tĩnh có MIME type và magic bytes hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              fileTooLarge:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: certificateFiles[0]
+                    code: FILE_TOO_LARGE
+                    message: Mỗi tệp tối đa 10485760 byte.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              consentMissing:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: consentAccepted
+                    code: REQUIRED
+                    message: Vui lòng xác nhận đồng ý hiển thị công khai theo BR-31.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              consentNotAccepted:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: consentAccepted
+                    code: INVALID_FORMAT
+                    message: consentAccepted phải là true để nộp hồ sơ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '409':
+        description: Không tạo hồ sơ vì điều kiện vòng đời không còn đúng.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VERIFICATION_ALREADY_PENDING:
+                value:
+                  status: 409
+                  code: VERIFICATION_ALREADY_PENDING
+                  message: Account đã có hồ sơ đang chờ duyệt.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            $ref: '#/x-schemas/VerificationSubmission'
+          encoding:
+            certificateFiles:
+              contentType: image/jpeg, image/png, image/webp, image/gif
+          examples:
+            submission:
+              value:
+                licenseNumber: 012345/CCHN-1234
+                specialty: Tim mạch
+                professionalTitle: Bác sĩ chuyên khoa I
+                workplace: Bệnh viện Đại học Y Dược TP.HCM
+                practiceStartYear: 2016
+                consentAccepted: true
+                certificateFiles:
+                - <binary JPEG bytes>
+              summary: Ví dụ logic multipart; thay placeholder binary bằng byte ảnh thật ở phần certificateFiles.
+/verification-requests/status:
+  get:
+    summary: Xem trạng thái hồ sơ mới nhất của chính mình
+    description: 'Chỉ NORMAL_USER/VERIFIED_DOCTOR ACTIVE. Không nhận accountId. Lấy hồ sơ theo submittedAt DESC,
+      requestId DESC. hasPending độc lập với latestRequest/role: UPDATE PENDING không làm mất quyền/badge bác sĩ.
+      Chưa từng nộp trả 200 latestRequest=null, không phải 404. Chỉ cấp URL tạm thời của tệp cho owner được xác
+      thực. Khi cấp và sử dụng URL, ứng dụng kiểm tra lại owner/Admin, Account người xem ACTIVE, hồ sơ chưa xoá
+      định danh, chưa đến licenseFilesPurgeAt, chưa có license_files_purge_started_at và tệp chưa purgedAt. URL cũ
+      còn chữ ký hợp lệ cũng không vượt qua các kiểm tra này. Tệp đã purge không phục hồi; không có URL MinIO
+      công khai/objectKey. Cache-Control: no-store bảo vệ dữ liệu riêng.'
+    operationId: getVerificationStatus
+    tags:
+    - Doctor Verification
+    x-api-id: API-DV-04
+    x-req: REQ-DV-004
+    x-uc: UC-DV-004
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Trạng thái hồ sơ chính người gọi; chưa nộp vẫn thành công.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/OwnVerificationStatus'
+            examples:
+              pending:
+                value:
+                  hasPending: true
+                  latestRequest:
+                    requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                    type: NEW
+                    status: PENDING
+                    licenseNumberMasked: '******1234'
+                    specialty: Tim mạch
+                    submittedAt: '2026-11-21T10:00:00Z'
+                    decidedAt: null
+                    rejectionReason: null
+                    revocationReason: null
+                    licenseFilesPurgeAt: null
+                    certificateFiles:
+                    - id: 2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3
+                      originalFilename: giay-phep-hanh-nghe.jpg
+                      mimeType: image/jpeg
+                      sizeBytes: 245760
+                      uploadedAt: '2026-11-21T10:00:00Z'
+                      purgedAt: null
+                      downloadUrl: https://media.mediq.health/private-licenses/2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3?signature=example&expires=1795256100
+                      downloadUrlExpiresAt: '2026-11-21T10:15:00Z'
+              neverSubmitted:
+                value:
+                  hasPending: false
+                  latestRequest: null
+              rejected:
+                value:
+                  hasPending: false
+                  latestRequest:
+                    requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                    type: NEW
+                    status: REJECTED
+                    licenseNumberMasked: '******1234'
+                    specialty: Tim mạch
+                    submittedAt: '2026-11-21T10:00:00Z'
+                    decidedAt: '2026-11-21T10:05:00Z'
+                    rejectionReason: Ảnh giấy phép không đọc rõ.
+                    revocationReason: null
+                    licenseFilesPurgeAt: '2026-12-21T10:05:00Z'
+                    certificateFiles:
+                    - id: 2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3
+                      originalFilename: giay-phep-hanh-nghe.jpg
+                      mimeType: image/jpeg
+                      sizeBytes: 245760
+                      uploadedAt: '2026-11-21T10:00:00Z'
+                      purgedAt: null
+                      downloadUrl: https://media.mediq.health/private-licenses/2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3?signature=example&expires=1795256100
+                      downloadUrlExpiresAt: '2026-11-21T10:15:00Z'
+        headers:
+          Cache-Control:
+            description: Không cache dữ liệu riêng hoặc URL tạm thời.
+            schema:
+              type: string
+              const: no-store
+            example: no-store
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/verification-requests/history:
+  get:
+    summary: Xem lịch sử xác minh bác sĩ
+    description: NORMAL_USER/VERIFIED_DOCTOR chỉ xem của mình; accountId mặc định là người gọi hoặc chỉ bằng mã
+      của mình. Chỉ ADMIN được truyền accountId người khác; kiểm tra owner ở server trước truy vấn. Lịch sử bất
+      biến, occurredAt DESC, id DESC, page từ 1, size tối đa 20; page vượt totalPages trả items=[]. SUBMITTED/CANCELLED
+      có reviewer=null; CANCELLED do hệ thống khi revoke/xoá Account. Không trả email, giấy phép đầy đủ, objectKey
+      hoặc URL tệp; xoá/ẩn danh dữ liệu BR-28 nhưng giữ sự kiện.
+    operationId: getVerificationHistory
+    tags:
+    - Doctor Verification
+    x-api-id: API-DV-05
+    x-req: REQ-DV-005
+    x-uc: UC-DV-005
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Lịch sử và metadata phân trang phẳng SRS 3.1.4.3.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/VerificationHistoryPage'
+            examples:
+              history:
+                value:
+                  items:
+                  - id: 2084f0eb-e013-494d-b064-569d539c1f2c
+                    requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                    action: SUBMITTED
+                    fromStatus: null
+                    toStatus: PENDING
+                    occurredAt: '2026-11-21T10:00:00Z'
+                    reviewer: null
+                    reason: null
+                  page: 1
+                  size: 20
+                  totalItems: 1
+                  totalPages: 1
+              empty:
+                value:
+                  items: []
+                  page: 1
+                  size: 20
+                  totalItems: 0
+                  totalPages: 0
+              pageBeyondEnd:
+                value:
+                  items: []
+                  page: 2
+                  size: 20
+                  totalItems: 1
+                  totalPages: 1
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Không được xem lịch sử Account khác.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_OWNER:
+                value:
+                  status: 403
+                  code: NOT_OWNER
+                  message: Bạn chỉ được xem lịch sử xác minh của chính mình.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '404':
+        description: Không tìm thấy tài nguyên hoặc tài nguyên đã bị xoá.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy hồ sơ được yêu cầu.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              page:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: page
+                    code: OUT_OF_RANGE
+                    message: page phải là số nguyên từ 1.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              size:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: size
+                    code: OUT_OF_RANGE
+                    message: size phải là số nguyên từ 1 đến 20.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              accountId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: accountId
+                    code: INVALID_FORMAT
+                    message: accountId phải là UUID hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/pageParam
+    - $ref: ../components/common.yaml#/components/parameters/sizeParam
+    - name: accountId
+      in: query
+      required: false
+      description: Tuỳ chọn; ADMIN xem Account bất kỳ, người dùng khác chỉ mã của chính mình.
+      schema:
+        type: string
+        format: uuid
+/admin/verification-requests:
+  get:
+    summary: Admin xem danh sách hồ sơ xác minh
+    description: Chỉ ADMIN. Lọc status (mặc định PENDING), type; submittedAt DESC, requestId DESC. Danh sách chỉ
+      có số giấy phép che mờ còn 4 ký tự cuối; không có số đầy đủ, email, URL minh chứng. page vượt totalPages trả
+      items=[]; chỉ đọc không ghi audit log.
+    operationId: listAdminVerificationRequests
+    tags:
+    - Doctor Verification
+    - Administration
+    x-api-id: API-DV-06
+    x-req: REQ-DV-006
+    x-uc: UC-DV-006
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Danh sách đã lọc; metadata cùng cấp items.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/AdminVerificationPage'
+            examples:
+              pending:
+                value:
+                  items:
+                  - requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                    type: NEW
+                    status: PENDING
+                    licenseNumberMasked: '******1234'
+                    specialty: Tim mạch
+                    submittedAt: '2026-11-21T10:00:00Z'
+                    decidedAt: null
+                    rejectionReason: null
+                    revocationReason: null
+                    licenseFilesPurgeAt: null
+                    applicant:
+                      id: b9a364f9-9744-4c96-b356-7acb7b64ed88
+                      username: bs_nguyenvananh
+                      displayName: Nguyễn Văn Anh
+                      avatarUrl: null
+                      verifiedDoctor: false
+                  page: 1
+                  size: 20
+                  totalItems: 1
+                  totalPages: 1
+              empty:
+                value:
+                  items: []
+                  page: 1
+                  size: 20
+                  totalItems: 0
+                  totalPages: 0
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              status:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: status
+                    code: INVALID_FORMAT
+                    message: Trạng thái phải là PENDING, APPROVED, REJECTED, REVOKED hoặc CANCELLED.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              type:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: type
+                    code: INVALID_FORMAT
+                    message: Loại phải là NEW, RESUBMISSION hoặc UPDATE.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              page:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: page
+                    code: OUT_OF_RANGE
+                    message: page phải từ 1.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              size:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: size
+                    code: OUT_OF_RANGE
+                    message: size phải từ 1 đến 20.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/pageParam
+    - $ref: ../components/common.yaml#/components/parameters/sizeParam
+    - name: status
+      in: query
+      required: false
+      description: Mặc định PENDING.
+      schema:
+        $ref: '#/x-schemas/VerificationStatus'
+        default: PENDING
+    - name: type
+      in: query
+      required: false
+      description: Bỏ trống lấy mọi loại.
+      schema:
+        $ref: '#/x-schemas/VerificationType'
+/admin/verification-requests/{requestId}:
+  get:
+    summary: Admin xem chi tiết hồ sơ và minh chứng riêng tư
+    description: 'Chỉ ADMIN. Số giấy phép đầy đủ, 5 trường chuyên môn, Account người nộp, reviewer gần nhất, thời
+      điểm/phiên bản đồng ý và metadata tệp. Người nộp SUSPENDED vẫn được xem nhưng không được approve. URL minh
+      chứng qua đường đọc HTTPS của ứng dụng, không phải URL MinIO trực tiếp; thời hạn tối đa 15 phút và không
+      quá licenseFilesPurgeAt. Khi cấp và mỗi lần đọc phải kiểm tra lại quyền owner/Admin, Account người xem ACTIVE,
+      identity_purged_at IS NULL, chưa đến hạn lưu giữ, license_files_purge_started_at IS NULL và purged_at IS NULL.
+      Không cấp hoặc phục vụ URL cũ sau khi hết hạn lưu giữ/job đã nhận purge, kể cả object chưa xoá; trả
+      downloadUrl=null và downloadUrlExpiresAt=null trong DTO. Tên tệp bị ẩn ngay khi xoá định danh, không chờ job.
+      Không lộ objectKey/bucket hoặc PII cũ sau xoá Account BR-28. Reviewer được suy ra từ actor_id của sự kiện
+      quyết định mới nhất trong verification_history_entries, không có cột reviewer_id trên doctor_verifications.
+      Chỉ đọc không ghi audit log. Cache-Control: no-store.'
+    operationId: getAdminVerificationRequestDetail
+    tags:
+    - Doctor Verification
+    - Administration
+    x-api-id: API-DV-07
+    x-req: REQ-DV-006
+    x-uc: UC-DV-007
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Chi tiết đầy đủ chỉ dành ADMIN.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/AdminVerificationDetail'
+            examples:
+              pending:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  type: NEW
+                  status: PENDING
+                  licenseNumberMasked: '******1234'
+                  specialty: Tim mạch
+                  submittedAt: '2026-11-21T10:00:00Z'
+                  decidedAt: null
+                  rejectionReason: null
+                  revocationReason: null
+                  licenseFilesPurgeAt: null
+                  applicant:
+                    id: b9a364f9-9744-4c96-b356-7acb7b64ed88
+                    username: bs_nguyenvananh
+                    displayName: Nguyễn Văn Anh
+                    avatarUrl: null
+                    verifiedDoctor: false
+                    email: anh@example.com
+                    role: NORMAL_USER
+                    status: ACTIVE
+                  licenseNumber: 012345/CCHN-1234
+                  professionalTitle: Bác sĩ chuyên khoa I
+                  workplace: Bệnh viện Đại học Y Dược TP.HCM
+                  practiceStartYear: 2016
+                  consentedAt: '2026-11-21T10:00:00Z'
+                  consentVersion: v1.0
+                  reviewer: null
+                  certificateFiles:
+                  - id: 2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3
+                    originalFilename: giay-phep-hanh-nghe.jpg
+                    mimeType: image/jpeg
+                    sizeBytes: 245760
+                    uploadedAt: '2026-11-21T10:00:00Z'
+                    purgedAt: null
+                    downloadUrl: https://media.mediq.health/private-licenses/2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3?signature=example&expires=1795256100
+                    downloadUrlExpiresAt: '2026-11-21T10:15:00Z'
+              retentionExpiredObjectStillPresent:
+                summary: Hết hạn lưu giữ; job chưa xoá object nhưng API không còn cấp URL.
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  type: NEW
+                  status: REJECTED
+                  licenseNumberMasked: '******1234'
+                  specialty: Tim mạch
+                  submittedAt: '2026-10-27T09:00:00Z'
+                  decidedAt: '2026-10-27T10:00:00Z'
+                  rejectionReason: Ảnh giấy phép không rõ.
+                  revocationReason: null
+                  licenseFilesPurgeAt: '2026-11-26T10:00:00Z'
+                  applicant:
+                    id: b9a364f9-9744-4c96-b356-7acb7b64ed88
+                    username: bs_nguyenvananh
+                    displayName: Nguyễn Văn Anh
+                    avatarUrl: null
+                    verifiedDoctor: false
+                    email: anh@example.com
+                    role: NORMAL_USER
+                    status: ACTIVE
+                  licenseNumber: 012345/CCHN-1234
+                  professionalTitle: Bác sĩ chuyên khoa I
+                  workplace: Bệnh viện Đại học Y Dược TP.HCM
+                  practiceStartYear: 2016
+                  consentedAt: '2026-10-27T09:00:00Z'
+                  consentVersion: v1.0
+                  reviewer:
+                    id: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                    username: mediq_admin
+                    displayName: Quản trị viên MediQ
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  certificateFiles:
+                  - id: 2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3
+                    originalFilename: giay-phep-hanh-nghe.jpg
+                    mimeType: image/jpeg
+                    sizeBytes: 245760
+                    uploadedAt: '2026-10-27T09:00:00Z'
+                    purgedAt: null
+                    downloadUrl: null
+                    downloadUrlExpiresAt: null
+              purgeClaimedObjectDeletionPending:
+                summary: Job đã nhận purge; purgedAt còn null nhưng URL mới và URL cũ đều bị chặn.
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  type: NEW
+                  status: REJECTED
+                  licenseNumberMasked: '******1234'
+                  specialty: Tim mạch
+                  submittedAt: '2026-10-27T09:00:00Z'
+                  decidedAt: '2026-10-27T10:00:00Z'
+                  rejectionReason: Ảnh giấy phép không rõ.
+                  revocationReason: null
+                  licenseFilesPurgeAt: '2026-11-26T10:00:00Z'
+                  applicant:
+                    id: b9a364f9-9744-4c96-b356-7acb7b64ed88
+                    username: bs_nguyenvananh
+                    displayName: Nguyễn Văn Anh
+                    avatarUrl: null
+                    verifiedDoctor: false
+                    email: anh@example.com
+                    role: NORMAL_USER
+                    status: ACTIVE
+                  licenseNumber: 012345/CCHN-1234
+                  professionalTitle: Bác sĩ chuyên khoa I
+                  workplace: Bệnh viện Đại học Y Dược TP.HCM
+                  practiceStartYear: 2016
+                  consentedAt: '2026-10-27T09:00:00Z'
+                  consentVersion: v1.0
+                  reviewer:
+                    id: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                    username: mediq_admin
+                    displayName: Quản trị viên MediQ
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  certificateFiles:
+                  - id: 2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3
+                    originalFilename: giay-phep-hanh-nghe.jpg
+                    mimeType: image/jpeg
+                    sizeBytes: 245760
+                    uploadedAt: '2026-10-27T09:00:00Z'
+                    purgedAt: null
+                    downloadUrl: null
+                    downloadUrlExpiresAt: null
+              identityRedactedBeforeObjectPurge:
+                summary: Account đã DELETED; DTO xoá PII ngay, không chờ job MinIO hoàn tất.
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  type: NEW
+                  status: REJECTED
+                  licenseNumberMasked: null
+                  specialty: null
+                  submittedAt: '2026-10-27T09:00:00Z'
+                  decidedAt: '2026-10-27T10:00:00Z'
+                  rejectionReason: Ảnh giấy phép không rõ.
+                  revocationReason: null
+                  licenseFilesPurgeAt: '2026-11-26T10:00:00Z'
+                  applicant:
+                    id: b9a364f9-9744-4c96-b356-7acb7b64ed88
+                    username: deleted_user
+                    displayName: Deleted MediQ user
+                    avatarUrl: null
+                    verifiedDoctor: false
+                    email: null
+                    role: NORMAL_USER
+                    status: DELETED
+                  licenseNumber: null
+                  professionalTitle: null
+                  workplace: null
+                  practiceStartYear: null
+                  consentedAt: '2026-10-27T09:00:00Z'
+                  consentVersion: v1.0
+                  reviewer:
+                    id: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                    username: mediq_admin
+                    displayName: Quản trị viên MediQ
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  certificateFiles:
+                  - id: 2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3
+                    originalFilename: null
+                    mimeType: image/jpeg
+                    sizeBytes: 245760
+                    uploadedAt: '2026-10-27T09:00:00Z'
+                    purgedAt: null
+                    downloadUrl: null
+                    downloadUrlExpiresAt: null
+              purged:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  type: NEW
+                  status: REJECTED
+                  licenseNumberMasked: '******1234'
+                  specialty: Tim mạch
+                  submittedAt: '2026-10-01T09:00:00Z'
+                  decidedAt: '2026-10-01T10:00:00Z'
+                  rejectionReason: Ảnh giấy phép không rõ.
+                  revocationReason: null
+                  licenseFilesPurgeAt: '2026-10-31T10:00:00Z'
+                  applicant:
+                    id: b9a364f9-9744-4c96-b356-7acb7b64ed88
+                    username: bs_nguyenvananh
+                    displayName: Nguyễn Văn Anh
+                    avatarUrl: null
+                    verifiedDoctor: false
+                    email: anh@example.com
+                    role: NORMAL_USER
+                    status: ACTIVE
+                  licenseNumber: 012345/CCHN-1234
+                  professionalTitle: Bác sĩ chuyên khoa I
+                  workplace: Bệnh viện Đại học Y Dược TP.HCM
+                  practiceStartYear: 2016
+                  consentedAt: '2026-10-01T09:00:00Z'
+                  consentVersion: v1.0
+                  reviewer:
+                    id: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                    username: mediq_admin
+                    displayName: Quản trị viên MediQ
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  certificateFiles:
+                  - id: 2ba5d2dd-791f-4cc1-9a42-40da5ed0caa3
+                    originalFilename: null
+                    mimeType: image/jpeg
+                    sizeBytes: 245760
+                    uploadedAt: '2026-10-01T09:00:00Z'
+                    purgedAt: '2026-10-31T10:00:00Z'
+                    downloadUrl: null
+                    downloadUrlExpiresAt: null
+        headers:
+          Cache-Control:
+            description: Không cache dữ liệu thẩm định/URL tạm thời.
+            schema:
+              type: string
+              const: no-store
+            example: no-store
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '404':
+        description: Không tìm thấy tài nguyên hoặc tài nguyên đã bị xoá.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy hồ sơ được yêu cầu.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              requestId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: requestId
+                    code: INVALID_FORMAT
+                    message: requestId phải là UUID hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+    parameters:
+    - name: requestId
+      in: path
+      required: true
+      description: UUID hồ sơ Doctor Verification.
+      schema:
+        type: string
+        format: uuid
+/admin/verification-requests/{requestId}/approve:
+  post:
+    summary: Admin phê duyệt hồ sơ PENDING
+    description: 'Chỉ ADMIN; không có requestBody. Kiểm tra lại PENDING và Account người nộp ACTIVE tại commit;
+      không tin snapshot màn hình. Cùng transaction: chuyển APPROVED, role VERIFIED_DOCTOR, sao chép 5 trường chuyên
+      môn vào Doctor Profile (tạo lần đầu, ghi đè bản đã xác minh với UPDATE/RESUBMISSION), reviewer/thời điểm,
+      history APPROVED, audit log. Giữ lựa chọn ẩn của owner. Minh chứng purge tối đa 30 ngày sau quyết định. Tạo
+      Notification VERIFICATION_APPROVED bền vững. Chuyển trạng thái/tác dụng dữ liệu nguyên tử; lỗi rollback toàn
+      bộ, không tạo quyết định/notification trùng khi đồng thời. Không thêm client version/If-Match bắt buộc vì
+      SRS không quy định. Khi role đổi, Access Token mang role cũ của người nộp nhận 401 TOKEN_EXPIRED; Refresh Token giữ nguyên nên client làm mới token mà không phải đăng nhập lại.'
+    operationId: approveVerificationRequest
+    tags:
+    - Doctor Verification
+    - Administration
+    x-api-id: API-DV-08
+    x-req: REQ-DV-007
+    x-uc: UC-DV-008.1
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Đã chuyển trạng thái; kết quả cùng transaction.
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/x-schemas/ReviewDecision'
+              - type: object
+                required:
+                - status
+                properties:
+                  status:
+                    type: string
+                    const: APPROVED
+            examples:
+              success:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  status: APPROVED
+                  applicantRole: VERIFIED_DOCTOR
+                  reviewerId: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                  decidedAt: '2026-11-21T10:05:00Z'
+                  reason: null
+                  cancelledRequestId: null
+                  message: Đã phê duyệt hồ sơ bác sĩ.
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '404':
+        description: Không tìm thấy tài nguyên hoặc tài nguyên đã bị xoá.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy hồ sơ được yêu cầu.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              requestId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: requestId
+                    code: INVALID_FORMAT
+                    message: requestId phải là UUID hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '409':
+        description: Giữ nguyên hồ sơ khi điều kiện chuyển trạng thái không còn thoả.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              INVALID_VERIFICATION_STATE:
+                value:
+                  status: 409
+                  code: INVALID_VERIFICATION_STATE
+                  message: Trạng thái hồ sơ đã thay đổi. Vui lòng tải lại hồ sơ.
+                  errors: null
+                  details:
+                    currentStatus: APPROVED
+                  timestamp: '2026-11-21T10:00:00Z'
+              APPLICANT_SUSPENDED:
+                value:
+                  status: 409
+                  code: APPLICANT_SUSPENDED
+                  message: Account người nộp đang bị tạm khoá. Chỉ phê duyệt sau mở khoá.
+                  errors: null
+                  details:
+                    applicantStatus: SUSPENDED
+                  timestamp: '2026-11-21T10:00:00Z'
+    parameters:
+    - name: requestId
+      in: path
+      required: true
+      description: UUID hồ sơ Doctor Verification.
+      schema:
+        type: string
+        format: uuid
+/admin/verification-requests/{requestId}/reject:
+  post:
+    summary: Admin từ chối hồ sơ PENDING
+    description: Chỉ ADMIN; reason bắt buộc, trim rồi kiểm tra 1..1000 ký tự. Kiểm tra lại nguồn PENDING dưới khoá/transaction;
+      chuyển REJECTED, lưu rejectionReason, reviewer/thời điểm, history REJECTED, audit log; Notification VERIFICATION_REJECTED
+      kèm lý do. Role không đổi; UPDATE bị từ chối giữ VERIFIED_DOCTOR và Doctor Profile cũ. Minh chứng purge tối
+      đa 30 ngày sau quyết định. Chuyển trạng thái/tác dụng dữ liệu nguyên tử; lỗi rollback toàn bộ, không tạo quyết
+      định/notification trùng khi đồng thời. Không thêm client version/If-Match bắt buộc vì SRS không quy định.
+    operationId: rejectVerificationRequest
+    tags:
+    - Doctor Verification
+    - Administration
+    x-api-id: API-DV-09
+    x-req: REQ-DV-008
+    x-uc: UC-DV-008.1
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Đã chuyển trạng thái; kết quả cùng transaction.
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/x-schemas/ReviewDecision'
+              - type: object
+                required:
+                - status
+                properties:
+                  status:
+                    type: string
+                    const: REJECTED
+            examples:
+              success:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  status: REJECTED
+                  applicantRole: NORMAL_USER
+                  reviewerId: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                  decidedAt: '2026-11-21T10:05:00Z'
+                  reason: Ảnh giấy phép bị mờ,không đủ căn cứ xét duyệt.
+                  cancelledRequestId: null
+                  message: Đã từ chối hồ sơ.
+              updateRejected:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  status: REJECTED
+                  applicantRole: VERIFIED_DOCTOR
+                  reviewerId: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                  decidedAt: '2026-11-21T10:05:00Z'
+                  reason: Ảnh giấy phép bị mờ,không đủ căn cứ xét duyệt.
+                  cancelledRequestId: null
+                  message: Đã từ chối hồ sơ.
+                summary: UPDATE bị từ chối vẫn giữ role bác sĩ/hồ sơ cũ.
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '404':
+        description: Không tìm thấy tài nguyên hoặc tài nguyên đã bị xoá.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy hồ sơ được yêu cầu.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              required:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: reason
+                    code: REQUIRED
+                    message: Vui lòng nhập lý do.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              blank:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: reason
+                    code: BLANK
+                    message: Lý do không được rỗng sau trim.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              tooLong:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: reason
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Lý do tối đa 1000 ký tự.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              requestId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: requestId
+                    code: INVALID_FORMAT
+                    message: requestId phải là UUID hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '409':
+        description: Giữ nguyên hồ sơ khi điều kiện chuyển trạng thái không còn thoả.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              INVALID_VERIFICATION_STATE:
+                value:
+                  status: 409
+                  code: INVALID_VERIFICATION_STATE
+                  message: Trạng thái hồ sơ đã thay đổi. Vui lòng tải lại hồ sơ.
+                  errors: null
+                  details:
+                    currentStatus: APPROVED
+                  timestamp: '2026-11-21T10:00:00Z'
+    parameters:
+    - name: requestId
+      in: path
+      required: true
+      description: UUID hồ sơ Doctor Verification.
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/x-schemas/ReviewReason'
+          examples:
+            reason:
+              value:
+                reason: Ảnh giấy phép bị mờ,không đủ căn cứ xét duyệt.
+/admin/verification-requests/{requestId}/revoke:
+  post:
+    summary: Admin thu hồi xác minh bác sĩ
+    description: 'Chỉ ADMIN; reason bắt buộc, trim rồi kiểm tra 1..1000 ký tự. Chỉ hồ sơ APPROVED mới nhất làm cơ
+      sở Doctor Profile, role=VERIFIED_DOCTOR. Cùng transaction kiểm tra lại: chuyển REVOKED, role NORMAL_USER,
+      huỷ PENDING khác thành CANCELLED nếu có, history REVOKED/CANCELLED, audit log. Tạo Notification VERIFICATION_REVOKED
+      kèm lý do; kể cả Account SUSPENDED vẫn tạo để đọc sau unsuspend. Giữ Doctor Profile/nội dung cũ, badge/quyền
+      tạo Article mất ngay. Không tự đặt hidden=true; hiển thị “Không còn được xác minh” trừ owner đã ẩn (REQ-DV-010/011).
+      UPDATE PENDING bị huỷ không được ghi đè hồ sơ đã duyệt. Chuyển trạng thái/tác dụng dữ liệu nguyên tử; lỗi
+      rollback toàn bộ, không tạo quyết định/notification trùng khi đồng thời. Không thêm client version/If-Match
+      bắt buộc vì SRS không quy định. Khi role đổi, Access Token mang role cũ của người nộp nhận 401 TOKEN_EXPIRED; Refresh Token giữ nguyên nên client làm mới token mà không phải đăng nhập lại.'
+    operationId: revokeVerification
+    tags:
+    - Doctor Verification
+    - Administration
+    x-api-id: API-DV-10
+    x-req: REQ-DV-009
+    x-uc: UC-DV-009
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Đã chuyển trạng thái; kết quả cùng transaction.
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/x-schemas/ReviewDecision'
+              - type: object
+                required:
+                - status
+                properties:
+                  status:
+                    type: string
+                    const: REVOKED
+            examples:
+              success:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  status: REVOKED
+                  applicantRole: NORMAL_USER
+                  reviewerId: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                  decidedAt: '2026-11-21T10:05:00Z'
+                  reason: Giấy phép không còn hợp lệ.
+                  cancelledRequestId: null
+                  message: Đã thu hồi xác minh bác sĩ.
+              pendingUpdateCancelled:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  status: REVOKED
+                  applicantRole: NORMAL_USER
+                  reviewerId: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                  decidedAt: '2026-11-21T10:05:00Z'
+                  reason: Giấy phép không còn hợp lệ.
+                  cancelledRequestId: f8419330-d96b-4339-a568-f06dd7130ef1
+                  message: Đã thu hồi xác minh bác sĩ.
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '404':
+        description: Không tìm thấy tài nguyên hoặc tài nguyên đã bị xoá.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy hồ sơ được yêu cầu.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              required:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: reason
+                    code: REQUIRED
+                    message: Vui lòng nhập lý do.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              blank:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: reason
+                    code: BLANK
+                    message: Lý do không được rỗng sau trim.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              tooLong:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: reason
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Lý do tối đa 1000 ký tự.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              requestId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: requestId
+                    code: INVALID_FORMAT
+                    message: requestId phải là UUID hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '409':
+        description: Giữ nguyên hồ sơ khi điều kiện chuyển trạng thái không còn thoả.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              INVALID_VERIFICATION_STATE:
+                value:
+                  status: 409
+                  code: INVALID_VERIFICATION_STATE
+                  message: Trạng thái hồ sơ đã thay đổi. Vui lòng tải lại hồ sơ.
+                  errors: null
+                  details:
+                    currentStatus: APPROVED
+                  timestamp: '2026-11-21T10:00:00Z'
+    parameters:
+    - name: requestId
+      in: path
+      required: true
+      description: UUID hồ sơ Doctor Verification.
+      schema:
+        type: string
+        format: uuid
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/x-schemas/ReviewReason'
+          examples:
+            reason:
+              value:
+                reason: Giấy phép không còn hợp lệ.
+/admin/verification-requests/{requestId}/reopen:
+  post:
+    summary: Admin mở lại hồ sơ REJECTED
+    description: Chỉ ADMIN; không có requestBody. Chỉ REJECTED→PENDING, Account không có PENDING khác, minh chứng
+      chưa purge và còn trong hạn lưu giữ. Khoá cùng dòng doctor_verifications mà job purge sử dụng; nếu
+      license_files_purge_at <= statement_timestamp(), license_files_purge_started_at khác NULL hoặc có tệp
+      purged_at khác NULL thì trả 409 CERTIFICATE_PURGED, kể cả object vẫn còn trên MinIO. Kiểm tra unique PENDING
+      trong cùng transaction. Khi mở lại thành công đặt decided_at=NULL và license_files_purge_at=NULL; history
+      REOPENED và audit log được thêm, quyết định từ chối cũ vẫn giữ trong history. Không tạo Notification.
+      Không mở lại REVOKED/CANCELLED. Chuyển trạng
+      thái/tác dụng dữ liệu nguyên tử; lỗi rollback toàn bộ, không tạo quyết định/notification trùng khi đồng thời.
+      Không thêm client version/If-Match bắt buộc vì SRS không quy định.
+    operationId: reopenVerificationRequest
+    tags:
+    - Doctor Verification
+    - Administration
+    x-api-id: API-DV-12
+    x-req: REQ-DV-008
+    x-uc: UC-DV-008.2
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Hồ sơ trở lại PENDING; không có quyết định mới.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/ReopenResult'
+            examples:
+              reopened:
+                value:
+                  requestId: d89a28bd-72ec-43ec-a874-fb068d9465cc
+                  status: PENDING
+                  reopenedAt: '2026-11-21T10:05:00Z'
+                  reviewerId: c670b3ea-a09e-4caf-8f5a-67e3d68cf2bb
+                  message: Đã mở lại hồ sơ để xét duyệt.
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '404':
+        description: Không tìm thấy tài nguyên hoặc tài nguyên đã bị xoá.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy hồ sơ được yêu cầu.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              requestId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: requestId
+                    code: INVALID_FORMAT
+                    message: requestId phải là UUID hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '409':
+        description: Giữ nguyên hồ sơ khi điều kiện chuyển trạng thái không còn thoả.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              INVALID_VERIFICATION_STATE:
+                value:
+                  status: 409
+                  code: INVALID_VERIFICATION_STATE
+                  message: Trạng thái hồ sơ đã thay đổi. Vui lòng tải lại hồ sơ.
+                  errors: null
+                  details:
+                    currentStatus: APPROVED
+                  timestamp: '2026-11-21T10:00:00Z'
+              VERIFICATION_ALREADY_PENDING:
+                value:
+                  status: 409
+                  code: VERIFICATION_ALREADY_PENDING
+                  message: Account đã có hồ sơ đang chờ duyệt.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              retentionExpired:
+                value:
+                  status: 409
+                  code: CERTIFICATE_PURGED
+                  message: Hồ sơ đã hết hạn lưu giữ minh chứng. Người dùng cần nộp hồ sơ mới.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-27T10:00:00Z'
+              purgeAlreadyClaimed:
+                value:
+                  status: 409
+                  code: CERTIFICATE_PURGED
+                  message: Hồ sơ đã được nhận để xoá minh chứng. Không thể mở lại, dù object chưa xoá xong.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-27T10:00:00Z'
+              CERTIFICATE_PURGED:
+                value:
+                  status: 409
+                  code: CERTIFICATE_PURGED
+                  message: Minh chứng đã bị xoá theo hạn lưu giữ. Người dùng cần nộp hồ sơ mới.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+    parameters:
+    - name: requestId
+      in: path
+      required: true
+      description: UUID hồ sơ Doctor Verification.
+      schema:
+        type: string
+        format: uuid
+/doctors/{userId}:
+  get:
+    summary: Xem Doctor Profile
+    description: 'Bắt buộc đăng nhập NORMAL_USER/VERIFIED_DOCTOR ACTIVE, không phải Guest. Admin là ngoại lệ xem
+      hidden theo REQ-DV-010/011, BR-32; chỉ DTO công khai này, minh chứng đầy đủ qua API-DV-07. Account phải từng
+      được approve. Chưa approve, Account không tồn tại/DELETED, hoặc hidden với người xem không phải owner/Admin:
+      404. Chỉ thông tin đã duyệt; UPDATE PENDING giữ nội dung cũ, chỉ owner nhận pendingUpdate=true. Badge suy
+      ra role VERIFIED_DOCTOR và hồ sơ APPROVED hợp lệ, không lưu cứng; UPDATE PENDING không làm mất badge. REVOKED
+      giữ hồ sơ trừ owner đã ẩn, không badge, nhãn “Không còn được xác minh”. Số giấy phép chỉ 4 ký tự cuối; không
+      trả số đầy đủ, email, lý do xét duyệt, certificateFiles. experienceYears, activeArticleCount suy ra khi đọc;
+      Bio phản ánh Public profile hiện tại.'
+    operationId: getDoctorProfile
+    tags:
+    - Doctor Verification
+    x-api-id: API-DV-11
+    x-req: REQ-DV-010
+    x-uc: UC-DV-010
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Thông tin đã xác minh; giới hạn trường như DTO công khai.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/DoctorProfile'
+            examples:
+              approved:
+                value:
+                  profileId: 80f35ec1-359c-42c8-a868-ceb8eaf973e5
+                  user:
+                    id: b9a364f9-9744-4c96-b356-7acb7b64ed88
+                    username: bs_nguyenvananh
+                    displayName: Nguyễn Văn Anh
+                    avatarUrl: null
+                    verifiedDoctor: true
+                  professionalTitle: Bác sĩ chuyên khoa I
+                  specialty: Tim mạch
+                  workplace: Bệnh viện Đại học Y Dược TP.HCM
+                  practiceStartYear: 2016
+                  experienceYears: 10
+                  licenseNumberMasked: '******1234'
+                  bio: Chia sẻ kiến thức chăm sóc sức khoẻ tim mạch.
+                  activeArticleCount: 8
+                  verificationStatus: APPROVED
+                  hidden: false
+                  revokedLabel: null
+              revoked:
+                value:
+                  profileId: 80f35ec1-359c-42c8-a868-ceb8eaf973e5
+                  user:
+                    id: b9a364f9-9744-4c96-b356-7acb7b64ed88
+                    username: bs_nguyenvananh
+                    displayName: Nguyễn Văn Anh
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  professionalTitle: Bác sĩ chuyên khoa I
+                  specialty: Tim mạch
+                  workplace: Bệnh viện Đại học Y Dược TP.HCM
+                  practiceStartYear: 2016
+                  experienceYears: 10
+                  licenseNumberMasked: '******1234'
+                  bio: Chia sẻ kiến thức chăm sóc sức khoẻ tim mạch.
+                  activeArticleCount: 8
+                  verificationStatus: REVOKED
+                  hidden: false
+                  revokedLabel: Không còn được xác minh
+              hiddenForOwner:
+                value:
+                  profileId: 80f35ec1-359c-42c8-a868-ceb8eaf973e5
+                  user:
+                    id: b9a364f9-9744-4c96-b356-7acb7b64ed88
+                    username: bs_nguyenvananh
+                    displayName: Nguyễn Văn Anh
+                    avatarUrl: null
+                    verifiedDoctor: true
+                  professionalTitle: Bác sĩ chuyên khoa I
+                  specialty: Tim mạch
+                  workplace: Bệnh viện Đại học Y Dược TP.HCM
+                  practiceStartYear: 2016
+                  experienceYears: 10
+                  licenseNumberMasked: '******1234'
+                  bio: Chia sẻ kiến thức chăm sóc sức khoẻ tim mạch.
+                  activeArticleCount: 8
+                  verificationStatus: APPROVED
+                  hidden: true
+                  revokedLabel: null
+                  pendingUpdate: true
+                summary: Chỉ owner/Admin xem hidden; pendingUpdate chỉ owner nhận.
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '404':
+        description: Không tìm thấy tài nguyên hoặc tài nguyên đã bị xoá.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy hồ sơ được yêu cầu.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              userId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: userId
+                    code: INVALID_FORMAT
+                    message: userId phải là UUID hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/userIdParam
+/doctors/{userId}/articles:
+  get:
+    summary: Liệt kê bài viết chuyên môn của một bác sĩ
+    description: 'Trả bài viết ACTIVE của bác sĩ theo createdAt giảm dần, phân trang cursor-based như GET /articles
+      (tối đa 20 phần tử/trang), lọc thêm theo tagId nếu cần. Dùng cho mục "Bài viết chuyên môn" của Doctor Profile;
+      số lượng khớp activeArticleCount của API-DV-11. Quyền NORMAL_USER/VERIFIED_DOCTOR/ADMIN ACTIVE. Cùng quy tắc
+      hiển thị với API-DV-11: hồ sơ chưa từng được approve, Account không tồn tại/DELETED, hoặc hidden với người xem
+      không phải owner/Admin trả 404 nên không làm lộ bài viết của hồ sơ ẩn. Bài đã xoá không xuất hiện.'
+    operationId: listDoctorArticles
+    tags:
+    - Doctor Verification
+    x-api-id: API-DV-14
+    x-req: REQ-DV-010
+    x-uc: UC-DV-010
+    security:
+    - bearerAuth: []
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/userIdParam
+    - $ref: ../components/common.yaml#/components/parameters/cursorParam
+    - $ref: ../components/common.yaml#/components/parameters/sizeParam
+    - name: tagId
+      in: query
+      required: false
+      description: Lọc bài viết theo UUID của thẻ chuyên khoa (Tag) gắn kèm
+      schema:
+        type: string
+        format: uuid
+    responses:
+      '200':
+        $ref: ./content.yaml#/~1articles/get/responses/200
+      '401':
+        $ref: ../components/common.yaml#/components/responses/UnauthorizedError
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '404':
+        description: Hồ sơ bác sĩ không tồn tại hoặc không xem được.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy hồ sơ được yêu cầu.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        $ref: ../components/common.yaml#/components/responses/ValidationError
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/doctors/me/visibility:
+  put:
+    summary: Ẩn hoặc hiện Doctor Profile của chính mình
+    description: 'Chỉ owner có Doctor Profile: gồm VERIFIED_DOCTOR hoặc NORMAL_USER đã REVOKED; ADMIN/người chưa
+      approve bị 403. Account phải ACTIVE. hidden=true ẩn với người khác/Global Search, gỡ liên kết hồ sơ khỏi tên
+      tác giả; owner/Admin vẫn xem. Không đổi role, badge BR-05, trạng thái xác minh, quyền viết Article hoặc Article
+      đã đăng. hidden=false hiện lại; nếu phiên bản đồng ý cũ hơn hiện hành thì consentAccepted phải true, server
+      ghi một bằng chứng đồng ý lại bất biến vào audit_logs trong cùng transaction đổi hidden: action
+      DOCTOR_PROFILE_VISIBILITY_CHANGED, target_type DOCTOR_PROFILE, target_id là doctor_profiles.id, actor_id
+      là owner, metadata gồm hidden=false, consentVersion, consentedAt UTC do server cấp và verificationId
+      của hồ sơ xác minh làm cơ sở profile. Không sửa snapshot consented_at/consent_version lúc nộp hồ sơ.
+      Đồng ý hiệu lực là bằng chứng hợp lệ mới nhất theo thời gian giữa audit receipt của đúng owner/profile
+      và snapshot đồng ý của hồ sơ đã duyệt làm cơ sở profile; kiểm tra phiên bản hiện hành dưới khoá trước
+      khi commit. Đây là quyết định service chặng 3 DV-DEC-01, đã được xác nhận ngày 11/12/2026; DB02 A6 hiểu theo quy ước này.
+      Thiếu đồng ý khi cần: 409 CONSENT_REQUIRED, details.consentVersion; trạng
+      thái giữ nguyên. PUT idempotent: đặt trùng trạng thái trả 200, không đổi dữ liệu; chỉ kiểm tra đồng ý lại
+      khi thực sự hiện lại hồ sơ.'
+    operationId: setDoctorProfileVisibility
+    tags:
+    - Doctor Verification
+    x-api-id: API-DV-13
+    x-req: REQ-DV-011
+    x-uc: UC-DV-011
+    security:
+    - bearerAuth: []
+    responses:
+      '200':
+        description: Trạng thái sau thao tác; đặt trùng vẫn thành công.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/VisibilityResult'
+            examples:
+              hidden:
+                value:
+                  hidden: true
+                  consentVersion: v1.0
+                  consentedAt: '2026-11-20T10:00:00Z'
+              shownWithRenewedConsent:
+                value:
+                  hidden: false
+                  consentVersion: v1.1
+                  consentedAt: '2026-11-21T10:00:00Z'
+      '400':
+        description: Body sai cú pháp hoặc request sai cấu trúc chung.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng và Content-Type.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: Thiếu/sai/hết hạn/đã thu hồi Access Token. Account SUSPENDED dùng token cũ nhận TOKEN_REVOKED.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Vui lòng đăng nhập để tiếp tục.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Access Token không hợp lệ.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đăng nhập đã hết hạn. Vui lòng làm mới phiên.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: Role không được phép gọi thao tác này.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Bạn không có quyền thực hiện thao tác này.
+                  errors: null
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Dữ liệu không hợp lệ; không thay đổi dữ liệu.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              required:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: hidden
+                    code: REQUIRED
+                    message: Vui lòng truyền hidden.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              invalidBoolean:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: hidden
+                    code: INVALID_FORMAT
+                    message: hidden phải là boolean true hoặc false.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        $ref: ../components/common.yaml#/components/responses/TooManyRequestsError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '409':
+        description: Cần đồng ý lại điều khoản hiện hành trước khi hiện hồ sơ.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              CONSENT_REQUIRED:
+                value:
+                  status: 409
+                  code: CONSENT_REQUIRED
+                  message: Vui lòng đồng ý lại điều khoản hiển thị hồ sơ hiện hành.
+                  errors: null
+                  details:
+                    consentVersion: v1.1
+                  timestamp: '2026-11-21T10:00:00Z'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/x-schemas/VisibilityRequest'
+          examples:
+            hide:
+              value:
+                hidden: true
+            show:
+              value:
+                hidden: false
+            renewConsentAndShow:
+              value:
+                hidden: false
+                consentAccepted: true
+x-schemas:
+  VerificationType:
+    type: string
+    enum:
+    - NEW
+    - RESUBMISSION
+    - UPDATE
+    x-db-kind: persisted
+    x-db-source:
+    - doctor_verifications.type
+  VerificationStatus:
+    type: string
+    enum:
+    - PENDING
+    - APPROVED
+    - REJECTED
+    - REVOKED
+    - CANCELLED
+    x-db-kind: persisted
+    x-db-source:
+    - doctor_verifications.status
+  VerificationSubmission:
+    type: object
+    required:
+    - licenseNumber
+    - specialty
+    - professionalTitle
+    - workplace
+    - practiceStartYear
+    - consentAccepted
+    - certificateFiles
+    properties:
+      licenseNumber:
+        type: string
+        minLength: 1
+        pattern: \S
+        maxLength: 50
+        description: Trim trước khi kiểm tra, không rỗng.
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.license_number
+        x-db-transform: Dữ liệu đầu vào hồ sơ mới bắt buộc khác null; DB chỉ cho null sau identity_purged_at. Trim
+          chuỗi và kiểm tra năm hiện tại trước khi INSERT.
+      specialty:
+        type: string
+        minLength: 1
+        pattern: \S
+        maxLength: 100
+        description: Chuyên khoa; không rỗng sau trim.
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.specialty
+        x-db-transform: Dữ liệu đầu vào hồ sơ mới bắt buộc khác null; DB chỉ cho null sau identity_purged_at. Trim
+          chuỗi và kiểm tra năm hiện tại trước khi INSERT.
+      professionalTitle:
+        type: string
+        minLength: 1
+        pattern: \S
+        maxLength: 100
+        description: Chức danh chuyên môn; không phải họ tên tài khoản.
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.professional_title
+        x-db-transform: Dữ liệu đầu vào hồ sơ mới bắt buộc khác null; DB chỉ cho null sau identity_purged_at. Trim
+          chuỗi và kiểm tra năm hiện tại trước khi INSERT.
+      workplace:
+        type: string
+        minLength: 1
+        pattern: \S
+        maxLength: 200
+        description: Nơi công tác; không rỗng sau trim.
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.workplace
+        x-db-transform: Dữ liệu đầu vào hồ sơ mới bắt buộc khác null; DB chỉ cho null sau identity_purged_at. Trim
+          chuỗi và kiểm tra năm hiện tại trước khi INSERT.
+      practiceStartYear:
+        type: integer
+        minimum: 1900
+        description: Không lớn hơn năm hiện tại tại thời điểm server xử lý; không cố định upper bound theo năm viết
+          đặc tả.
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.practice_start_year
+        x-db-transform: Dữ liệu đầu vào hồ sơ mới bắt buộc khác null; DB chỉ cho null sau identity_purged_at. Trim
+          chuỗi và kiểm tra năm hiện tại trước khi INSERT.
+      consentAccepted:
+        type: boolean
+        const: true
+        description: Bắt buộc true ở NEW, RESUBMISSION và UPDATE (FR-03, BR-31). Server ghi consentedAt và phiên
+          bản nội dung đồng ý hiện hành.
+        x-db-kind: protocol
+        x-db-transform: Checkbox true; server ghi doctor_verifications.consented_at/consent_version. Không có cột
+          consent_accepted.
+      certificateFiles:
+        type: array
+        minItems: 1
+        maxItems: 5
+        description: Nhiều phần multipart cùng tên certificateFiles, mỗi phần là một tệp 1..10485760 byte. Kiểm
+          tra MIME type và magic bytes JPEG/PNG/WEBP/GIF tĩnh. Từ chối GIF động, giả phần mở rộng. Không nhận imageId
+          của API-SOC-24.
+        items:
+          type: string
+          format: binary
+        x-db-kind: protocol
+        x-db-transform: Byte multipart lưu bucket riêng; metadata được ghi vào license_files trong cùng luồng tạo
+          hồ sơ. Không có cột certificate_files.
+    additionalProperties: false
+  SubmissionResult:
+    type: object
+    required:
+    - requestId
+    - type
+    - status
+    - submittedAt
+    - consentedAt
+    - consentVersion
+    - message
+    properties:
+      requestId:
+        type: string
+        format: uuid
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.id
+      type:
+        $ref: '#/x-schemas/VerificationType'
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.type
+      status:
+        type: string
+        const: PENDING
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.status
+      submittedAt:
+        type: string
+        format: date-time
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.submitted_at
+      consentedAt:
+        type: string
+        format: date-time
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.consented_at
+      consentVersion:
+        type: string
+        maxLength: 20
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.consent_version
+      message:
+        type: string
+        x-db-kind: protocol
+        x-db-transform: Thông điệp giao thức tiếng Việt, không lưu DB.
+    additionalProperties: false
+  LicenseFile:
+    type: object
+    required:
+    - id
+    - originalFilename
+    - mimeType
+    - sizeBytes
+    - uploadedAt
+    - purgedAt
+    - downloadUrl
+    - downloadUrlExpiresAt
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-kind: persisted
+        x-db-source:
+        - license_files.id
+      originalFilename:
+        type:
+        - string
+        - 'null'
+        maxLength: 255
+        description: Tên tệp gốc lúc tải lên; DB đặt null cùng lúc purge theo chk_license_files_purged. DTO cũng
+          phải trả null ngay khi hồ sơ identity_purged_at khác NULL, kể cả job chưa xoá object, để không lộ PII.
+        x-db-kind: persisted
+        x-db-source:
+        - license_files.original_filename
+        x-db-transform: DB null sau purge; DTO còn phải che tên ngay khi doctor_verifications.identity_purged_at
+          khác null, dù original_filename chưa bị job xoá.
+      mimeType:
+        type: string
+        enum:
+        - image/jpeg
+        - image/png
+        - image/webp
+        - image/gif
+        x-db-kind: persisted
+        x-db-source:
+        - license_files.mime_type
+        maxLength: 50
+      sizeBytes:
+        type: integer
+        minimum: 1
+        maximum: 10485760
+        x-db-kind: persisted
+        x-db-source:
+        - license_files.size_bytes
+      uploadedAt:
+        type: string
+        format: date-time
+        x-db-kind: persisted
+        x-db-source:
+        - license_files.uploaded_at
+      purgedAt:
+        type:
+        - string
+        - 'null'
+        format: date-time
+        x-db-kind: persisted
+        x-db-source:
+        - license_files.purged_at
+      downloadUrl:
+        type:
+        - string
+        - 'null'
+        format: uri
+        description: URL HTTPS tạm thời qua đường đọc có xác thực của ứng dụng; không trực tiếp đến MinIO. Kiểm
+          tra lại owner/Admin và trạng thái Account/hồ sơ/tệp khi cấp và mỗi lần sử dụng. null nếu hồ sơ đã xoá
+          định danh, đến hạn lưu giữ, job đã nhận purge hoặc tệp đã purge. Không lộ bucket/objectKey/PII.
+        x-db-kind: derived
+        x-db-source:
+        - license_files.id
+        - license_files.purged_at
+        - doctor_verifications.identity_purged_at
+        - doctor_verifications.license_files_purge_at
+        - doctor_verifications.license_files_purge_started_at
+        x-db-transform: Tạo URL/thời hạn sau kiểm tra quyền; không phải cột URL. Cùng null khi không còn quyền hoặc
+          đến hạn/đã nhận purge; kiểm tra lại cả khi sử dụng.
+      downloadUrlExpiresAt:
+        type:
+        - string
+        - 'null'
+        format: date-time
+        description: Hết hạn không quá 15 phút và không vượt thời hạn lưu giữ. Gọi lại endpoint đọc được phép để
+          cấp URL mới; không phục hồi tệp đã purge.
+        x-db-kind: derived
+        x-db-source:
+        - license_files.id
+        - license_files.purged_at
+        - doctor_verifications.identity_purged_at
+        - doctor_verifications.license_files_purge_at
+        - doctor_verifications.license_files_purge_started_at
+        x-db-transform: Tạo URL/thời hạn sau kiểm tra quyền; không phải cột URL. Cùng null khi không còn quyền hoặc
+          đến hạn/đã nhận purge; kiểm tra lại cả khi sử dụng.
+    additionalProperties: false
+    description: Chỉ trả cho owner ở API-DV-04 hoặc ADMIN ở API-DV-07. Tệp ở vùng riêng, không có URL công khai
+      vĩnh viễn (MN-04, BR-33). purgedAt khác null bắt buộc originalFilename/downloadUrl/downloadUrlExpiresAt đều
+      null. downloadUrl và downloadUrlExpiresAt phải cùng có giá trị hoặc cùng null.
+    oneOf:
+    - description: Tệp đã purge.
+      required:
+      - purgedAt
+      - originalFilename
+      - downloadUrl
+      - downloadUrlExpiresAt
+      properties:
+        purgedAt:
+          type: string
+        originalFilename:
+          type: 'null'
+        downloadUrl:
+          type: 'null'
+        downloadUrlExpiresAt:
+          type: 'null'
+    - description: Chưa purge và không còn quyền/đến hạn nên không cấp URL.
+      required:
+      - purgedAt
+      - downloadUrl
+      - downloadUrlExpiresAt
+      properties:
+        purgedAt:
+          type: 'null'
+        downloadUrl:
+          type: 'null'
+        downloadUrlExpiresAt:
+          type: 'null'
+    - description: Chưa purge và có URL tạm thời kèm thời hạn.
+      required:
+      - purgedAt
+      - downloadUrl
+      - downloadUrlExpiresAt
+      properties:
+        purgedAt:
+          type: 'null'
+        downloadUrl:
+          type: string
+        downloadUrlExpiresAt:
+          type: string
+  VerificationSummary:
+    type: object
+    required:
+    - requestId
+    - type
+    - status
+    - licenseNumberMasked
+    - specialty
+    - submittedAt
+    - decidedAt
+    - rejectionReason
+    - revocationReason
+    - licenseFilesPurgeAt
+    properties:
+      requestId:
+        type: string
+        format: uuid
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.id
+      type:
+        $ref: '#/x-schemas/VerificationType'
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.type
+      status:
+        $ref: '#/x-schemas/VerificationStatus'
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.status
+      licenseNumberMasked:
+        type:
+        - string
+        - 'null'
+        maxLength: 50
+        description: Chỉ tối đa bốn ký tự cuối; null sau xoá dữ liệu pháp lý BR-28.
+        x-db-kind: derived
+        x-db-source:
+        - doctor_verifications.license_number
+        x-db-transform: Che mọi ký tự trừ tối đa bốn ký tự cuối; null nếu license_number null sau xoá định danh.
+      specialty:
+        type:
+        - string
+        - 'null'
+        maxLength: 100
+        description: null khi thông tin cá nhân hồ sơ đã bị xoá theo BR-28.
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.specialty
+      submittedAt:
+        type: string
+        format: date-time
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.submitted_at
+      decidedAt:
+        type:
+        - string
+        - 'null'
+        format: date-time
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.decided_at
+      rejectionReason:
+        type:
+        - string
+        - 'null'
+        maxLength: 1000
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.rejection_reason
+      revocationReason:
+        type:
+        - string
+        - 'null'
+        maxLength: 1000
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.revocation_reason
+      licenseFilesPurgeAt:
+        type:
+        - string
+        - 'null'
+        format: date-time
+        description: 'APPROVED/REJECTED: quyết định + tối đa 30 ngày; PENDING: null. Mở lại về PENDING phải bảo
+          vệ minh chứng khỏi purge trong khi chờ duyệt.'
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.license_files_purge_at
+  OwnVerificationStatus:
+    type: object
+    required:
+    - hasPending
+    - latestRequest
+    properties:
+      hasPending:
+        type: boolean
+        x-db-kind: derived
+        x-db-source:
+        - doctor_verifications.account_id
+        - doctor_verifications.status
+        x-db-transform: EXISTS hồ sơ account_id=người gọi AND status=PENDING.
+      latestRequest:
+        oneOf:
+        - type: 'null'
+        - allOf:
+          - $ref: '#/x-schemas/VerificationSummary'
+          - type: object
+            required:
+            - certificateFiles
+            properties:
+              certificateFiles:
+                type: array
+                minItems: 0
+                maxItems: 5
+                items:
+                  $ref: '#/x-schemas/LicenseFile'
+        x-db-kind: derived
+        x-db-source:
+        - doctor_verifications.account_id
+        - doctor_verifications.submitted_at
+        - doctor_verifications.id
+        x-db-transform: Projection hồ sơ mới nhất của owner, submitted_at DESC,id DESC; null khi chưa nộp. Bao gồm
+          LicenseFile DTO được phép.
+    additionalProperties: false
+    description: 'Chưa từng nộp: latestRequest=null, hasPending=false. Chỉ lấy hồ sơ của chính người gọi.'
+  VerificationHistoryEntry:
+    type: object
+    required:
+    - id
+    - requestId
+    - action
+    - fromStatus
+    - toStatus
+    - occurredAt
+    - reviewer
+    - reason
+    properties:
+      id:
+        type: string
+        format: uuid
+        x-db-kind: persisted
+        x-db-source:
+        - verification_history_entries.id
+      requestId:
+        type: string
+        format: uuid
+        x-db-kind: persisted
+        x-db-source:
+        - verification_history_entries.verification_id
+      action:
+        type: string
+        enum:
+        - SUBMITTED
+        - APPROVED
+        - REJECTED
+        - REOPENED
+        - REVOKED
+        - CANCELLED
+        description: Giá trị theo REQ-DV-005, trùng enum verification_history_entries.action trong DDL.
+        x-db-kind: persisted
+        x-db-source:
+        - verification_history_entries.action
+        x-db-transform: Ánh xạ trực tiếp, không đổi giá trị.
+      fromStatus:
+        oneOf:
+        - type: 'null'
+        - $ref: '#/x-schemas/VerificationStatus'
+        x-db-kind: persisted
+        x-db-source:
+        - verification_history_entries.from_status
+      toStatus:
+        $ref: '#/x-schemas/VerificationStatus'
+        x-db-kind: persisted
+        x-db-source:
+        - verification_history_entries.to_status
+      occurredAt:
+        type: string
+        format: date-time
+        x-db-kind: persisted
+        x-db-source:
+        - verification_history_entries.occurred_at
+      reviewer:
+        oneOf:
+        - type: 'null'
+        - $ref: ../components/common.yaml#/components/schemas/AuthorSummary
+        description: 'SUBMITTED/CANCELLED: null; sự kiện Admin: join accounts theo verification_history_entries.actor_id.
+          Không có cột reviewer_id trên doctor_verifications; DTO chi tiết lấy reviewer của quyết định gần nhất.'
+        x-db-kind: derived
+        x-db-source:
+        - verification_history_entries.actor_id
+        - accounts.id
+        - accounts.username
+        - accounts.display_name
+        - accounts.avatar_key
+        x-db-transform: SUBMITTED/CANCELLED trả null; với sự kiện Admin join actor_id→accounts.id thành AuthorSummary.
+          Không phải reviewer_id.
+      reason:
+        type:
+        - string
+        - 'null'
+        maxLength: 1000
+        x-db-kind: persisted
+        x-db-source:
+        - verification_history_entries.reason
+    additionalProperties: false
+  VerificationHistoryPage:
+    allOf:
+    - $ref: ../components/common.yaml#/components/schemas/PageMetadata
+    - type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/x-schemas/VerificationHistoryEntry'
+          maxItems: 20
+          x-db-kind: derived
+          x-db-transform: Danh sách VerificationHistoryEntry đã lọc/phân trang; tối đa20 phần tử, metadata từ common.PageMetadata.
+            Không có cột items.
+      description: items, page, size, totalItems, totalPages cùng cấp; occurredAt DESC, id DESC khi trùng thời gian.
+  AdminApplicant:
+    allOf:
+    - $ref: ../components/common.yaml#/components/schemas/AuthorSummary
+    - type: object
+      required:
+      - email
+      - role
+      - status
+      properties:
+        email:
+          type:
+          - string
+          - 'null'
+          format: email
+          description: null sau xoá dữ liệu BR-28.
+          x-db-kind: persisted
+          x-db-source:
+          - accounts.email
+        role:
+          type: string
+          enum:
+          - NORMAL_USER
+          - VERIFIED_DOCTOR
+          x-db-kind: persisted
+          x-db-source:
+          - accounts.role
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          - DELETED
+          description: DELETED chỉ còn dữ liệu đã ẩn danh, không trả tên/email/username cũ.
+          x-db-kind: persisted
+          x-db-source:
+          - accounts.status
+  AdminVerificationListItem:
+    allOf:
+    - $ref: '#/x-schemas/VerificationSummary'
+    - type: object
+      required:
+      - applicant
+      properties:
+        applicant:
+          $ref: ../components/common.yaml#/components/schemas/AuthorSummary
+          x-db-kind: derived
+          x-db-source:
+          - doctor_verifications.account_id
+          - accounts.id
+          - accounts.username
+          - accounts.display_name
+          - accounts.avatar_key
+          x-db-transform: Join Account theo account_id rồi projection common.AuthorSummary; PII cũ đã bị ẩn danh
+            ở accounts khi DELETED.
+  AdminVerificationPage:
+    allOf:
+    - $ref: ../components/common.yaml#/components/schemas/PageMetadata
+    - type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/x-schemas/AdminVerificationListItem'
+          maxItems: 20
+          x-db-kind: derived
+          x-db-transform: Danh sách AdminVerificationListItem đã lọc/phân trang; tối đa20 phần tử, metadata từ common.PageMetadata.
+            Không có cột items.
+  AdminVerificationDetail:
+    allOf:
+    - $ref: '#/x-schemas/VerificationSummary'
+    - type: object
+      required:
+      - applicant
+      - licenseNumber
+      - professionalTitle
+      - workplace
+      - practiceStartYear
+      - consentedAt
+      - consentVersion
+      - reviewer
+      - certificateFiles
+      properties:
+        applicant:
+          $ref: '#/x-schemas/AdminApplicant'
+          x-db-kind: derived
+          x-db-source:
+          - doctor_verifications.account_id
+          - accounts.id
+          x-db-transform: Join Account thành AdminApplicant; không copy dữ liệu định danh cũ từ history.
+        licenseNumber:
+          type:
+          - string
+          - 'null'
+          maxLength: 50
+          description: Số đầy đủ chỉ ở chi tiết quản trị; null sau xoá dữ liệu pháp lý BR-28.
+          x-db-kind: persisted
+          x-db-source:
+          - doctor_verifications.license_number
+        professionalTitle:
+          type:
+          - string
+          - 'null'
+          maxLength: 100
+          x-db-kind: persisted
+          x-db-source:
+          - doctor_verifications.professional_title
+        workplace:
+          type:
+          - string
+          - 'null'
+          maxLength: 200
+          x-db-kind: persisted
+          x-db-source:
+          - doctor_verifications.workplace
+        practiceStartYear:
+          type:
+          - integer
+          - 'null'
+          minimum: 1900
+          x-db-kind: persisted
+          x-db-source:
+          - doctor_verifications.practice_start_year
+        consentedAt:
+          type: string
+          format: date-time
+          x-db-kind: persisted
+          x-db-source:
+          - doctor_verifications.consented_at
+        consentVersion:
+          type: string
+          maxLength: 20
+          x-db-kind: persisted
+          x-db-source:
+          - doctor_verifications.consent_version
+        reviewer:
+          oneOf:
+          - type: 'null'
+          - $ref: ../components/common.yaml#/components/schemas/AuthorSummary
+          x-db-kind: derived
+          x-db-source:
+          - verification_history_entries.verification_id
+          - verification_history_entries.actor_id
+          - verification_history_entries.occurred_at
+          - verification_history_entries.id
+          x-db-transform: Lấy actor của sự kiện quyết định Admin gần nhất theo occurred_at DESC,id DESC rồi join
+            accounts; null trước quyết định. doctor_verifications không có reviewer_id.
+        certificateFiles:
+          type: array
+          minItems: 0
+          maxItems: 5
+          items:
+            $ref: '#/x-schemas/LicenseFile'
+          description: Có thể rỗng sau xoá dữ liệu cá nhân. Sau purge chỉ còn metadata được phép giữ, downloadUrl=null.
+          x-db-kind: derived
+          x-db-source:
+          - license_files.verification_id
+          - license_files.id
+          x-db-transform: Liệt kê LicenseFile DTO của verification_id; che PII/URL theo retention và quyền, không
+            phải cột certificate_files.
+  ReviewDecision:
+    type: object
+    required:
+    - requestId
+    - status
+    - applicantRole
+    - reviewerId
+    - decidedAt
+    - reason
+    - cancelledRequestId
+    - message
+    properties:
+      requestId:
+        type: string
+        format: uuid
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.id
+      status:
+        $ref: '#/x-schemas/VerificationStatus'
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.status
+      applicantRole:
+        type: string
+        enum:
+        - NORMAL_USER
+        - VERIFIED_DOCTOR
+        x-db-kind: persisted
+        x-db-source:
+        - accounts.role
+        x-db-transform: Role của Account người nộp sau transaction; chỉ NORMAL_USER/VERIFIED_DOCTOR vì ADMIN không
+          nộp hồ sơ.
+      reviewerId:
+        type: string
+        format: uuid
+        x-db-kind: derived
+        x-db-source:
+        - verification_history_entries.actor_id
+        x-db-transform: Actor Admin của sự kiện vừa INSERT trong cùng transaction, không null cho quyết định trực
+          tiếp này.
+      decidedAt:
+        type: string
+        format: date-time
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.decided_at
+      reason:
+        type:
+        - string
+        - 'null'
+        maxLength: 1000
+        x-db-kind: derived
+        x-db-source:
+        - doctor_verifications.rejection_reason
+        - doctor_verifications.revocation_reason
+        - verification_history_entries.reason
+        x-db-transform: APPROVED:null; REJECTED:rejection_reason; REVOKED:revocation_reason; history giữ reason của
+          sự kiện tương ứng.
+      cancelledRequestId:
+        type:
+        - string
+        - 'null'
+        format: uuid
+        description: Chỉ có giá trị khi revoke đồng thời huỷ UPDATE PENDING; trường hợp khác null.
+        x-db-kind: derived
+        x-db-source:
+        - doctor_verifications.id
+        - doctor_verifications.status
+        x-db-transform: ID UPDATE PENDING được chuyển CANCELLED trong transaction revoke; null nếu không có.
+      message:
+        type: string
+        x-db-kind: protocol
+        x-db-transform: Thông điệp phản hồi tiếng Việt; không lưu DB.
+    additionalProperties: false
+  ReviewReason:
+    type: object
+    required:
+    - reason
+    properties:
+      reason:
+        type: string
+        minLength: 1
+        pattern: \S
+        maxLength: 1000
+        description: Bắt buộc, không rỗng sau trim.
+        x-db-kind: protocol
+        x-db-transform: Request yêu cầu lý do không rỗng1..1000; ghi rejection_reason hoặc revocation_reason và
+          verification_history_entries.reason theo endpoint.
+    additionalProperties: false
+  ReopenResult:
+    type: object
+    required:
+    - requestId
+    - status
+    - reopenedAt
+    - reviewerId
+    - message
+    properties:
+      requestId:
+        type: string
+        format: uuid
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.id
+      status:
+        type: string
+        const: PENDING
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_verifications.status
+      reopenedAt:
+        type: string
+        format: date-time
+        x-db-kind: derived
+        x-db-source:
+        - verification_history_entries.occurred_at
+        x-db-transform: Thời điểm sự kiện REOPENED vừa INSERT; không phải decided_at (cột này về NULL khi REOPEN).
+      reviewerId:
+        type: string
+        format: uuid
+        x-db-kind: derived
+        x-db-source:
+        - verification_history_entries.actor_id
+        x-db-transform: Actor Admin của sự kiện REOPENED vừa INSERT, không phải cột reviewer_id.
+      message:
+        type: string
+        x-db-kind: protocol
+        x-db-transform: Thông điệp phản hồi; không lưu DB.
+    additionalProperties: false
+  DoctorProfile:
+    type: object
+    required:
+    - profileId
+    - user
+    - professionalTitle
+    - specialty
+    - workplace
+    - practiceStartYear
+    - experienceYears
+    - licenseNumberMasked
+    - bio
+    - activeArticleCount
+    - verificationStatus
+    - hidden
+    - revokedLabel
+    properties:
+      profileId:
+        type: string
+        format: uuid
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_profiles.id
+      user:
+        $ref: ../components/common.yaml#/components/schemas/AuthorSummary
+        x-db-kind: derived
+        x-db-source:
+        - doctor_profiles.account_id
+        - accounts.id
+        - accounts.username
+        - accounts.display_name
+        - accounts.avatar_key
+        - accounts.role
+        - doctor_verifications.status
+        x-db-transform: Join thành AuthorSummary; verifiedDoctor suy ra role VERIFIED_DOCTOR và xác minh APPROVED
+          hợp lệ.
+      professionalTitle:
+        type: string
+        maxLength: 100
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_profiles.professional_title
+      specialty:
+        type: string
+        maxLength: 100
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_profiles.specialty
+      workplace:
+        type: string
+        maxLength: 200
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_profiles.workplace
+      practiceStartYear:
+        type: integer
+        minimum: 1900
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_profiles.practice_start_year
+      experienceYears:
+        type: integer
+        minimum: 0
+        description: 'Suy ra khi đọc: năm hiện tại - practiceStartYear; không lưu cứng.'
+        x-db-kind: derived
+        x-db-source:
+        - doctor_profiles.practice_start_year
+        x-db-transform: Năm UTC hiện tại trừ practice_start_year, không lưu cứng.
+      licenseNumberMasked:
+        type: string
+        maxLength: 50
+        description: Chỉ bốn ký tự cuối; response này không có số đầy đủ hoặc certificateFiles.
+        x-db-kind: derived
+        x-db-source:
+        - doctor_profiles.license_number
+        x-db-transform: Che mọi ký tự trừ bốn ký tự cuối; không trả số đầy đủ.
+      bio:
+        type:
+        - string
+        - 'null'
+        maxLength: 500
+        x-db-kind: persisted
+        x-db-source:
+        - accounts.bio
+      activeArticleCount:
+        type: integer
+        minimum: 0
+        x-db-kind: derived
+        x-db-source:
+        - articles.author_id
+        - articles.status
+        - articles.deleted_at
+        x-db-transform: COUNT Article của bác sĩ còn ACTIVE/chưa bị xoá; không phải cột counter của doctor_profiles.
+      verificationStatus:
+        type: string
+        enum:
+        - APPROVED
+        - REVOKED
+        description: Trạng thái hồ sơ đã duyệt làm cơ sở Doctor Profile; không dùng UPDATE PENDING thay thông tin
+          đã xác minh.
+        x-db-kind: derived
+        x-db-source:
+        - doctor_verifications.account_id
+        - doctor_verifications.submitted_at
+        - doctor_verifications.status
+        x-db-transform: Trạng thái hồ sơ APPROVED/REVOKED mới nhất làm cơ sở profile; không lấy trạng thái UPDATE
+          PENDING mới hơn thay thế.
+      hidden:
+        type: boolean
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_profiles.hidden
+      revokedLabel:
+        type:
+        - string
+        - 'null'
+        description: 'REVOKED: “Không còn được xác minh”; APPROVED: null.'
+        x-db-kind: derived
+        x-db-source:
+        - doctor_verifications.status
+        x-db-transform: REVOKED→Không còn được xác minh, APPROVED→null; không lưu DB.
+      pendingUpdate:
+        type: boolean
+        description: Chỉ owner nhận trường này; không truyền cho người xem khác.
+        x-db-kind: derived
+        x-db-source:
+        - doctor_verifications.account_id
+        - doctor_verifications.type
+        - doctor_verifications.status
+        x-db-transform: EXISTS type=UPDATE AND status=PENDING; chỉ owner nhận trường này.
+    additionalProperties: false
+  VisibilityRequest:
+    type: object
+    required:
+    - hidden
+    properties:
+      hidden:
+        type: boolean
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_profiles.hidden
+        x-db-transform: Ghi lựa chọn hiển thị của owner, không đổi role hoặc status xác minh.
+      consentAccepted:
+        type: boolean
+        description: Khi hidden=false và phiên bản đồng ý cũ hơn hiện hành, phải là true. hidden=true không cần
+          đồng ý lại.
+        x-db-kind: protocol
+        x-db-transform: Cờ giao thức; khi cần đồng ý lại và giá trị true, append audit_logs action DOCTOR_PROFILE_VISIBILITY_CHANGED
+          với receipt đồng ý cùng transaction đổi doctor_profiles.hidden (DV-DEC-01).
+    additionalProperties: false
+  VisibilityResult:
+    type: object
+    required:
+    - hidden
+    - consentVersion
+    - consentedAt
+    properties:
+      hidden:
+        type: boolean
+        x-db-kind: persisted
+        x-db-source:
+        - doctor_profiles.hidden
+      consentVersion:
+        type: string
+        maxLength: 20
+        x-db-kind: derived
+        x-db-transform: 'DV-DEC-01: lấy receipt đồng ý lại hợp lệ mới nhất của owner/profile từ audit_logs.metadata,
+          hoặc snapshot đồng ý của hồ sơ đã duyệt làm cơ sở profile; không ghi đè consent lúc nộp. metadata.consentVersion/consentedAt
+          là khoá JSON, không phải cột SQL.'
+        x-db-source:
+        - audit_logs.metadata
+        - audit_logs.actor_id
+        - audit_logs.target_id
+        - audit_logs.created_at
+        - doctor_verifications.consented_at
+        - doctor_verifications.consent_version
+      consentedAt:
+        type: string
+        format: date-time
+        x-db-kind: derived
+        x-db-transform: 'DV-DEC-01: lấy receipt đồng ý lại hợp lệ mới nhất của owner/profile từ audit_logs.metadata,
+          hoặc snapshot đồng ý của hồ sơ đã duyệt làm cơ sở profile; không ghi đè consent lúc nộp. metadata.consentVersion/consentedAt
+          là khoá JSON, không phải cột SQL.'
+        x-db-source:
+        - audit_logs.metadata
+        - audit_logs.actor_id
+        - audit_logs.target_id
+        - audit_logs.created_at
+        - doctor_verifications.consented_at
+        - doctor_verifications.consent_version
+    additionalProperties: false
+x-spec-decisions:
+  sourceOfTruth: SRS main b9a7431,bảng API3.1.3.2,quy ước3.1.4 và FR/REQ/BR ưu tiên khi Phase3/issue khác.
+  issue80Cancellation: Không thêm endpoint tự huỷ PENDING;13 API-DV theo SRS.CANCELLED chỉ do hệ thống khi revoke/xoá
+    Account.
+  consent: FR-03/BR-31 bắt buộc ở mọi submission.consentAccepted=true;422 VALIDATION_FAILED với REQUIRED/INVALID_FORMAT
+    vì CONSENT_REQUIRED chỉ là409 khi hiện lại profile,không phải field-code submission.
+  historyActions: Một bộ giá trị SUBMITTED/APPROVED/REJECTED/REOPENED/REVOKED/CANCELLED dùng chung cho SRS REQ-DV-005,
+    CLASS-02, DDL và wire API; không còn ánh xạ.
+  revokeVisibility: REQ-DV-009/010 giữ Doctor Profile/nhãn REVOKED;không dùng CLASS-02 tự đặt hidden=true.
+  adminHiddenProfile: Bảng API chỉ liệt kê User/Doctor nhưng REQ-DV-010/011,BR-32 cho Admin xem hidden;ADMIN đọc
+    DTO công khai,dữ liệu pháp lý qua API-DV-07.
+  privateDownloadTtl: URL tải minh chứng qua ứng dụng, tối đa 15 phút và không quá hạn lưu giữ theo thiết kế MinIO/DB
+    chặng 3 (6520438); kiểm tra quyền và trạng thái cả lúc cấp lẫn sử dụng, không phải URL MinIO trực tiếp.
+  ddlStatus: Đã đối chiếu DDL01/02/05 tại65204384fcb850d0909e291cb3f26f9d86dd7e28 và common.yaml PR95 d3c06471e742a2d163d55022097c455c157bcf31.
+    Ma trận từng trường ở review/Stage3-Doctor-DDL-Review.md. DV-DEC-01 là quy ước service trên audit_logs hiện
+    có, đã được xác nhận; không tuyên bố DB tự cưỡng chế các khoá receipt JSON.
+  rateLimit: 429 tái sử dụng common response,không tự đặt quota DV mới;giới hạn cổng do cấu hình triển khai.
+  consentPersistence: 'DV-DEC-01: audit_logs hiện có hỗ trợ action/target_type mở và metadata JSONB. Append bằng
+    chứng đồng ý lại với actor owner, target DOCTOR_PROFILE, metadata hidden/consentVersion/consentedAt/verificationId;
+    effective consent lấy mới nhất so với snapshot hồ sơ đã duyệt. Không có cột mới, không sửa đồng ý lúc nộp. Quy ước
+    service đã được xác nhận; DB02 A6 hiểu theo quy ước này.'

@@ -1,0 +1,1362 @@
+# =============================================================================
+# Dự án: MediQ — Mạng xã hội Hỏi & Đáp Y tế
+# Phân hệ: API Specification — Social Interaction & Comments (SOC)
+# File: 04-API-Specification/paths/social.yaml
+#
+# Phạm vi: 10 endpoints (API-SOC-12..16, API-SOC-18..21, API-SOC-25)
+# Tiêu chuẩn: OpenAPI 3.1.0, JSON camelCase, RFC 7807, SRS 3.1.3 & 3.1.4, SD-SOC-03..04
+# =============================================================================
+
+/comments:
+  get:
+    summary: Lấy danh sách bình luận gốc của câu hỏi hoặc bài viết (Cursor-based)
+    description: |
+      Trả về danh sách các bình luận gốc (`parentCommentId = null`) đang ở trạng thái `ACTIVE` thuộc một `Question` hoặc `Article` đang `ACTIVE`, sắp xếp theo `createdAt` tăng dần (theo thứ tự đọc) và phân trang cursor-based tối đa 20 phần tử/trang (`NFR-01.3`, `SRS 3.1.4.3`).
+      - Không trả toàn bộ cây Reply lồng nhau trong một response; mỗi bình luận kèm `replyCount` để client tải Reply từng cấp qua `GET /comments/{commentId}/replies` (`API-SOC-25`).
+      - Nếu root content không tồn tại hoặc đã `DELETED`, trả về `404 NOT_FOUND` (`BR-11`, `BR-13`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR`, và **`ADMIN` ở chế độ chỉ đọc (read-only)** để kiểm duyệt thảo luận vi phạm (`REQ-ADM-008`, ngoại lệ `BR-03`).
+    operationId: listRootComments
+    tags:
+      - Comments
+    x-api-id: API-SOC-16
+    x-req:
+      - REQ-SOC-004
+      - REQ-SOC-008
+      - REQ-SOC-010
+      - REQ-ADM-008
+    x-uc:
+      - UC-SOC-004
+      - UC-SOC-008
+      - UC-SOC-010
+      - UC-ADM-008
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: rootType
+        in: query
+        required: true
+        description: "Loại nội dung gốc chứa thảo luận"
+        schema:
+          type: string
+          enum: [QUESTION, ARTICLE]
+          example: "QUESTION"
+      - name: rootId
+        in: query
+        required: true
+        description: "UUID của Question hoặc Article đang ACTIVE"
+        schema:
+          type: string
+          format: uuid
+          example: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+      - $ref: '../components/common.yaml#/components/parameters/cursorParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+    responses:
+      '200':
+        description: "Danh sách bình luận gốc theo thứ tự createdAt tăng dần"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/CursorPaginationResponse'
+              type: object
+              required:
+                - items
+                - size
+                - nextCursor
+                - hasMore
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - id
+                      - rootType
+                      - rootId
+                      - parentCommentId
+                      - content
+                      - author
+                      - images
+                      - upvoteCount
+                      - downvoteCount
+                      - score
+                      - myVote
+                      - replyCount
+                      - edited
+                      - createdAt
+                      - updatedAt
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+                      rootType:
+                        type: string
+                        enum: [QUESTION, ARTICLE]
+                        example: "QUESTION"
+                      rootId:
+                        type: string
+                        format: uuid
+                        example: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                      parentCommentId:
+                        type: ["string", "null"]
+                        format: uuid
+                        description: "Luôn null đối với bình luận gốc"
+                        example: null
+                      content:
+                        type: string
+                        maxLength: 2000
+                        example: "Triệu chứng đau khu trú hố chậu phải kèm sốt nhẹ cần được thăm khám ngoại khoa ngay."
+                      author:
+                        $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                      images:
+                        type: array
+                        maxItems: 3
+                        items:
+                          $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                      upvoteCount:
+                        type: integer
+                        minimum: 0
+                        example: 15
+                      downvoteCount:
+                        type: integer
+                        minimum: 0
+                        example: 0
+                      score:
+                        type: integer
+                        example: 15
+                      myVote:
+                        type: string
+                        enum: [UPVOTE, DOWNVOTE, NONE]
+                        description: "Trạng thái bình chọn của người gọi (luôn NONE đối với Admin)"
+                        example: "UPVOTE"
+                      replyCount:
+                        type: integer
+                        minimum: 0
+                        description: "Số lượng Reply trực tiếp đang ACTIVE của bình luận này"
+                        example: 2
+                      edited:
+                        type: boolean
+                        example: false
+                      createdAt:
+                        type: string
+                        format: date-time
+                        example: "2026-11-21T08:45:00Z"
+                      updatedAt:
+                        type: ["string", "null"]
+                        format: date-time
+                        example: null
+            examples:
+              rootComments:
+                summary: "Danh sách bình luận gốc của câu hỏi"
+                value:
+                  items:
+                    - id: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+                      rootType: "QUESTION"
+                      rootId: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                      parentCommentId: null
+                      content: "Triệu chứng đau khu trú hố chậu phải kèm sốt nhẹ cần được thăm khám ngoại khoa ngay."
+                      author:
+                        id: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                        username: "bs_nguyenvananh"
+                        displayName: "BS. Nguyễn Văn Anh"
+                        avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                        verifiedDoctor: true
+                      images: []
+                      upvoteCount: 15
+                      downvoteCount: 0
+                      score: 15
+                      myVote: "UPVOTE"
+                      replyCount: 2
+                      edited: false
+                      createdAt: "2026-11-21T08:45:00Z"
+                      updatedAt: null
+                  size: 20
+                  nextCursor: null
+                  hasMore: false
+                  totalItems: 1
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  post:
+    summary: Tạo bình luận gốc mới trên câu hỏi hoặc bài viết
+    description: |
+      Tạo bình luận độc lập (`parentCommentId = null`) trên một `Question` hoặc `Article` đang ở trạng thái `ACTIVE`, kèm tùy chọn tối đa 3 hình ảnh `PENDING` (`REQ-SOC-009`, `REQ-SOC-021`, `SD-SOC-03`).
+      - Server `trim` khoảng trắng đầu/cuối của `content` (`NFR-06.3`), xác nhận nguyên tử `imageIds` từ `PENDING` sang `CONFIRMED` (`NFR-06.14`) và lưu bản chụp `Revision` số 1 (`03-Content-Image.md`).
+      - **Thông báo tự động (`FR-09`, `BR-19`):** Sinh 1 bản ghi `Notification` (`COMMENT_ON_QUESTION` hoặc `COMMENT_ON_ARTICLE`) cho tác giả root content nếu người bình luận không phải là tác giả root content (No self-notification).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: createComment
+    tags:
+      - Comments
+    x-api-id: API-SOC-12
+    x-req:
+      - REQ-SOC-009
+      - REQ-SOC-021
+    x-uc:
+      - UC-SOC-009
+      - UC-SOC-021
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - rootType
+              - rootId
+              - content
+            properties:
+              rootType:
+                type: string
+                enum: [QUESTION, ARTICLE]
+                description: "Loại nội dung gốc được bình luận"
+                example: "QUESTION"
+              rootId:
+                type: string
+                format: uuid
+                description: "UUID của Question hoặc Article đang ACTIVE"
+                example: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+              content:
+                type: string
+                minLength: 1
+                maxLength: 2000
+                pattern: '\S'
+                description: "Nội dung bình luận (bắt buộc, không rỗng sau trim, tối đa 2.000 ký tự theo NFR-06.13)"
+                example: "Bạn nên đến cơ sở y tế gần nhất để siêu âm bụng và làm xét nghiệm công thức máu trong hôm nay."
+              imageIds:
+                type: array
+                maxItems: 3
+                uniqueItems: true
+                default: []
+                description: "Danh sách UUID ảnh PENDING thuộc người gọi (tối đa 3 ảnh cho Comment)"
+                items:
+                  type: string
+                  format: uuid
+          examples:
+            createRootComment:
+              value:
+                rootType: "QUESTION"
+                rootId: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                content: "Bạn nên đến cơ sở y tế gần nhất để siêu âm bụng và làm xét nghiệm công thức máu trong hôm nay."
+                imageIds: []
+    responses:
+      '201':
+        description: "Tạo bình luận mới thành công"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - rootType
+                - rootId
+                - parentCommentId
+                - content
+                - author
+                - images
+                - upvoteCount
+                - downvoteCount
+                - score
+                - myVote
+                - replyCount
+                - edited
+                - createdAt
+                - updatedAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  example: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+                rootType:
+                  type: string
+                  enum: [QUESTION, ARTICLE]
+                  example: "QUESTION"
+                rootId:
+                  type: string
+                  format: uuid
+                  example: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                parentCommentId:
+                  type: ["string", "null"]
+                  format: uuid
+                  example: null
+                content:
+                  type: string
+                  maxLength: 2000
+                author:
+                  $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                images:
+                  type: array
+                  maxItems: 3
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                upvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                downvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                score:
+                  type: integer
+                  example: 0
+                myVote:
+                  type: string
+                  enum: [UPVOTE, DOWNVOTE, NONE]
+                  example: "NONE"
+                replyCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                edited:
+                  type: boolean
+                  example: false
+                createdAt:
+                  type: string
+                  format: date-time
+                  example: "2026-11-21T08:45:00Z"
+                updatedAt:
+                  type: ["string", "null"]
+                  format: date-time
+                  example: null
+            examples:
+              created:
+                value:
+                  id: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+                  rootType: "QUESTION"
+                  rootId: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                  parentCommentId: null
+                  content: "Bạn nên đến cơ sở y tế gần nhất để siêu âm bụng và làm xét nghiệm công thức máu trong hôm nay."
+                  author:
+                    id: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                    username: "bs_nguyenvananh"
+                    displayName: "BS. Nguyễn Văn Anh"
+                    avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                    verifiedDoctor: true
+                  images: []
+                  upvoteCount: 0
+                  downvoteCount: 0
+                  score: 0
+                  myVote: "NONE"
+                  replyCount: 0
+                  edited: false
+                  createdAt: "2026-11-21T08:45:00Z"
+                  updatedAt: null
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/comments/{commentId}:
+  put:
+    summary: Chỉnh sửa nội dung bình luận hoặc phản hồi (tạo Revision mới)
+    description: |
+      Cho phép chính tác giả chỉnh sửa `content` và danh sách `imageIds` (tối đa 3 ảnh) của bình luận/reply đang ở trạng thái `ACTIVE` (và root content cũng đang `ACTIVE`).
+      - Mỗi lần lưu thành công tạo một bản ghi `Revision` mới với snapshot nội dung và `imageIds` (`BR-16`, `NFR-06.17`).
+      - Ảnh mới `PENDING` chuyển sang `CONFIRMED`; ảnh `CONFIRMED` bị gỡ chuyển sang `DETACHED` (`BR-21`).
+      - Giữ nguyên vị trí trong cây thảo luận, các Reply con, điểm vote và **không sinh Notification** (`REQ-SOC-011`).
+
+      **Quyền truy cập (RBAC & Ownership):** Chỉ tác giả sở hữu bình luận (`NORMAL_USER`, `VERIFIED_DOCTOR`).
+      - Không phải tác giả nhận `403 NOT_OWNER`; `ADMIN` nhận `403 ROLE_NOT_ALLOWED` (`BR-03`, `BR-07`, `BR-08`).
+    operationId: editComment
+    tags:
+      - Comments
+    x-api-id: API-SOC-14
+    x-req:
+      - REQ-SOC-011
+      - REQ-SOC-022
+    x-uc:
+      - UC-SOC-011
+      - UC-SOC-022
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: commentId
+        in: path
+        required: true
+        description: "Định danh duy nhất UUID của bình luận cần chỉnh sửa"
+        schema:
+          type: string
+          format: uuid
+          example: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - content
+            properties:
+              content:
+                type: string
+                minLength: 1
+                maxLength: 2000
+                pattern: '\S'
+                description: "Nội dung bình luận mới (không rỗng sau trim, tối đa 2.000 ký tự)"
+                example: "Bạn nên đến cơ sở y tế gần nhất trong vòng vài giờ tới để siêu âm ổ bụng và xét nghiệm máu."
+              imageIds:
+                type: array
+                maxItems: 3
+                uniqueItems: true
+                default: []
+                description: "Danh sách UUID ảnh cuối cùng sau chỉnh sửa (tối đa 3 ảnh)"
+                items:
+                  type: string
+                  format: uuid
+          examples:
+            editComment:
+              value:
+                content: "Bạn nên đến cơ sở y tế gần nhất trong vòng vài giờ tới để siêu âm ổ bụng và xét nghiệm máu."
+                imageIds: []
+    responses:
+      '200':
+        description: "Chỉnh sửa bình luận và tạo Revision mới thành công"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - rootType
+                - rootId
+                - parentCommentId
+                - content
+                - author
+                - images
+                - upvoteCount
+                - downvoteCount
+                - score
+                - myVote
+                - replyCount
+                - edited
+                - createdAt
+                - updatedAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                rootType:
+                  type: string
+                  enum: [QUESTION, ARTICLE]
+                rootId:
+                  type: string
+                  format: uuid
+                parentCommentId:
+                  type: ["string", "null"]
+                  format: uuid
+                content:
+                  type: string
+                  maxLength: 2000
+                author:
+                  $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                images:
+                  type: array
+                  maxItems: 3
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                upvoteCount:
+                  type: integer
+                  minimum: 0
+                downvoteCount:
+                  type: integer
+                  minimum: 0
+                score:
+                  type: integer
+                myVote:
+                  type: string
+                  enum: [UPVOTE, DOWNVOTE, NONE]
+                replyCount:
+                  type: integer
+                  minimum: 0
+                edited:
+                  type: boolean
+                  example: true
+                createdAt:
+                  type: string
+                  format: date-time
+                updatedAt:
+                  type: string
+                  format: date-time
+            examples:
+              updated:
+                value:
+                  id: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+                  rootType: "QUESTION"
+                  rootId: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                  parentCommentId: null
+                  content: "Bạn nên đến cơ sở y tế gần nhất trong vòng vài giờ tới để siêu âm ổ bụng và xét nghiệm máu."
+                  author:
+                    id: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                    username: "bs_nguyenvananh"
+                    displayName: "BS. Nguyễn Văn Anh"
+                    avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                    verifiedDoctor: true
+                  images: []
+                  upvoteCount: 15
+                  downvoteCount: 0
+                  score: 15
+                  myVote: "NONE"
+                  replyCount: 2
+                  edited: true
+                  createdAt: "2026-11-21T08:45:00Z"
+                  updatedAt: "2026-11-21T09:05:00Z"
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  delete:
+    summary: Xóa mềm bình luận (cascade xóa mềm toàn bộ Reply con và Images)
+    description: |
+      Chuyển bình luận/reply của tác giả từ `ACTIVE` sang `DELETED` (soft delete, không thể khôi phục theo `BR-11`).
+      Tác động lan truyền trong cùng giao dịch (`BR-14`, `BR-15`, `REQ-SOC-012`, trigger `trg_comments_cascade_delete`):
+      - Toàn bộ các `Reply` hậu duệ mọi cấp dưới bình luận này tự động chuyển sang `DELETED` (`delete_reason = CASCADE_FROM_PARENT`).
+      - Toàn bộ `Image` (`CONFIRMED` và `DETACHED`) của bình luận và các Reply bị xóa chuyển sang `SOFT_DELETED`.
+      - Mọi `Report` đang `PENDING` hoặc `REVIEWING` nhắm vào bình luận này tự động chuyển sang `RESOLVED` và tạo `Notification` theo `FR-08`/`FR-09`.
+
+      **Quyền truy cập (RBAC & Ownership):** Chỉ tác giả sở hữu bình luận (`NORMAL_USER`, `VERIFIED_DOCTOR`).
+      - Không phải tác giả nhận `403 NOT_OWNER`; `ADMIN` phải sử dụng `API-ADM-09`, nếu gọi endpoint này nhận `403 ROLE_NOT_ALLOWED` (`BR-08`).
+    operationId: deleteComment
+    tags:
+      - Comments
+    x-api-id: API-SOC-15
+    x-req: REQ-SOC-012
+    x-uc: UC-SOC-012
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: commentId
+        in: path
+        required: true
+        description: "Định danh duy nhất UUID của bình luận cần xóa mềm"
+        schema:
+          type: string
+          format: uuid
+          example: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+    responses:
+      '204':
+        description: "Xóa mềm bình luận và cascade toàn bộ nhánh Reply con thành công"
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/comments/{commentId}/replies:
+  get:
+    summary: Lấy danh sách câu trả lời con (Replies) trực tiếp của một bình luận
+    description: |
+      Trả về danh sách các `Reply` trực tiếp (`parentCommentId = commentId`) đang ở trạng thái `ACTIVE`, sắp xếp theo `createdAt` tăng dần và phân trang cursor-based tối đa 20 phần tử/trang (`NFR-01.3`, `SRS 3.1.4.3`).
+      - Endpoint bổ sung (`API-SOC-25`) để tải cây thảo luận phân cấp theo từng cấp mà không trả toàn bộ cây trong một response.
+      - Nếu bình luận cha hoặc root content của nó không tồn tại / đã `DELETED`, trả về `404 NOT_FOUND` (`BR-13`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR`, và **`ADMIN` ở chế độ chỉ đọc (read-only)** (`REQ-ADM-008`, ngoại lệ `BR-03`).
+    operationId: listCommentReplies
+    tags:
+      - Comments
+    x-api-id: API-SOC-25
+    x-req:
+      - REQ-SOC-004
+      - REQ-SOC-008
+      - REQ-SOC-010
+      - REQ-ADM-008
+    x-uc:
+      - UC-SOC-004
+      - UC-SOC-008
+      - UC-SOC-010
+      - UC-ADM-008
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: commentId
+        in: path
+        required: true
+        description: "UUID của bình luận cha đang ACTIVE"
+        schema:
+          type: string
+          format: uuid
+          example: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+      - $ref: '../components/common.yaml#/components/parameters/cursorParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+    responses:
+      '200':
+        description: "Danh sách Reply trực tiếp của bình luận theo thứ tự createdAt tăng dần"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/CursorPaginationResponse'
+              type: object
+              required:
+                - items
+                - size
+                - nextCursor
+                - hasMore
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - id
+                      - rootType
+                      - rootId
+                      - parentCommentId
+                      - content
+                      - author
+                      - images
+                      - upvoteCount
+                      - downvoteCount
+                      - score
+                      - myVote
+                      - replyCount
+                      - edited
+                      - createdAt
+                      - updatedAt
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                        example: "d2e3f4a5-b6c7-4d9e-8f1a-2b3c4d5e6f7a"
+                      rootType:
+                        type: string
+                        enum: [QUESTION, ARTICLE]
+                        example: "QUESTION"
+                      rootId:
+                        type: string
+                        format: uuid
+                        example: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                      parentCommentId:
+                        type: string
+                        format: uuid
+                        example: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+                      content:
+                        type: string
+                        maxLength: 2000
+                        example: "Cảm ơn bác sĩ đã tư vấn, em sẽ đi khám ngay chiều nay ạ."
+                      author:
+                        $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                      images:
+                        type: array
+                        maxItems: 3
+                        items:
+                          $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                      upvoteCount:
+                        type: integer
+                        minimum: 0
+                        example: 3
+                      downvoteCount:
+                        type: integer
+                        minimum: 0
+                        example: 0
+                      score:
+                        type: integer
+                        example: 3
+                      myVote:
+                        type: string
+                        enum: [UPVOTE, DOWNVOTE, NONE]
+                        example: "NONE"
+                      replyCount:
+                        type: integer
+                        minimum: 0
+                        example: 0
+                      edited:
+                        type: boolean
+                        example: false
+                      createdAt:
+                        type: string
+                        format: date-time
+                        example: "2026-11-21T08:50:00Z"
+                      updatedAt:
+                        type: ["string", "null"]
+                        format: date-time
+                        example: null
+            examples:
+              directReplies:
+                summary: "Danh sách Reply trực tiếp của một bình luận"
+                value:
+                  items:
+                    - id: "d2e3f4a5-b6c7-4d9e-8f1a-2b3c4d5e6f7a"
+                      rootType: "QUESTION"
+                      rootId: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                      parentCommentId: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+                      content: "Cảm ơn bác sĩ đã tư vấn, em sẽ đi khám ngay chiều nay ạ."
+                      author:
+                        id: "c4d5e6f7-a8b9-0c1d-2e3f-4a5b6c7d8e9f"
+                        username: "nguyenvanminh"
+                        displayName: "Nguyễn Văn Minh"
+                        avatarUrl: null
+                        verifiedDoctor: false
+                      images: []
+                      upvoteCount: 3
+                      downvoteCount: 0
+                      score: 3
+                      myVote: "NONE"
+                      replyCount: 0
+                      edited: false
+                      createdAt: "2026-11-21T08:50:00Z"
+                      updatedAt: null
+                  size: 20
+                  nextCursor: null
+                  hasMore: false
+                  totalItems: 1
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  post:
+    summary: Trả lời một bình luận (Reply phân cấp đa tầng)
+    description: |
+      Tạo một `Reply` phản hồi bình luận cha (`commentId`) đang ở trạng thái `ACTIVE` (và root content của nó cũng đang `ACTIVE`), kèm tùy chọn tối đa 3 ảnh `PENDING` (`REQ-SOC-010`, `REQ-SOC-021`, `SD-SOC-03`).
+      - Reply tự động thừa kế `rootType` và `rootId` từ `parentComment` (`BR-09`), không giới hạn độ sâu phân cấp, và tạo bản chụp `Revision` số 1.
+      - **Thông báo tự động (`FR-09`, `BR-19`):** Sinh đúng 1 bản ghi `Notification` với wire type `COMMENT_REPLY` (DB lưu `REPLY_TO_COMMENT`) gửi riêng cho tác giả của `parentComment` (không tạo nếu tự reply bình luận của chính mình).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: replyToComment
+    tags:
+      - Comments
+    x-api-id: API-SOC-13
+    x-req:
+      - REQ-SOC-010
+      - REQ-SOC-021
+    x-uc:
+      - UC-SOC-010
+      - UC-SOC-021
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: commentId
+        in: path
+        required: true
+        description: "UUID của bình luận cha muốn trả lời"
+        schema:
+          type: string
+          format: uuid
+          example: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - content
+            properties:
+              content:
+                type: string
+                minLength: 1
+                maxLength: 2000
+                pattern: '\S'
+                description: "Nội dung phản hồi (bắt buộc, không rỗng sau trim, tối đa 2.000 ký tự)"
+                example: "Cảm ơn bác sĩ, em đã đặt lịch khám tại bệnh viện rồi ạ."
+              imageIds:
+                type: array
+                maxItems: 3
+                uniqueItems: true
+                default: []
+                description: "Danh sách UUID ảnh PENDING thuộc người gọi (tối đa 3 ảnh)"
+                items:
+                  type: string
+                  format: uuid
+          examples:
+            createReply:
+              value:
+                content: "Cảm ơn bác sĩ, em đã đặt lịch khám tại bệnh viện rồi ạ."
+                imageIds: []
+    responses:
+      '201':
+        description: "Tạo phản hồi thành công"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - id
+                - rootType
+                - rootId
+                - parentCommentId
+                - content
+                - author
+                - images
+                - upvoteCount
+                - downvoteCount
+                - score
+                - myVote
+                - replyCount
+                - edited
+                - createdAt
+                - updatedAt
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  example: "d2e3f4a5-b6c7-4d9e-8f1a-2b3c4d5e6f7a"
+                rootType:
+                  type: string
+                  enum: [QUESTION, ARTICLE]
+                rootId:
+                  type: string
+                  format: uuid
+                parentCommentId:
+                  type: string
+                  format: uuid
+                content:
+                  type: string
+                  maxLength: 2000
+                author:
+                  $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                images:
+                  type: array
+                  maxItems: 3
+                  items:
+                    $ref: '../components/common.yaml#/components/schemas/ImageInfo'
+                upvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                downvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                score:
+                  type: integer
+                  example: 0
+                myVote:
+                  type: string
+                  enum: [UPVOTE, DOWNVOTE, NONE]
+                  example: "NONE"
+                replyCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                edited:
+                  type: boolean
+                  example: false
+                createdAt:
+                  type: string
+                  format: date-time
+                updatedAt:
+                  type: ["string", "null"]
+                  format: date-time
+            examples:
+              createdReply:
+                value:
+                  id: "d2e3f4a5-b6c7-4d9e-8f1a-2b3c4d5e6f7a"
+                  rootType: "QUESTION"
+                  rootId: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                  parentCommentId: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+                  content: "Cảm ơn bác sĩ, em đã đặt lịch khám tại bệnh viện rồi ạ."
+                  author:
+                    id: "c4d5e6f7-a8b9-0c1d-2e3f-4a5b6c7d8e9f"
+                    username: "nguyenvanminh"
+                    displayName: "Nguyễn Văn Minh"
+                    avatarUrl: null
+                    verifiedDoctor: false
+                  images: []
+                  upvoteCount: 0
+                  downvoteCount: 0
+                  score: 0
+                  myVote: "NONE"
+                  replyCount: 0
+                  edited: false
+                  createdAt: "2026-11-21T08:50:00Z"
+                  updatedAt: null
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/articles/{articleId}/vote:
+  put:
+    summary: Đánh giá bài viết y khoa (UPVOTE / DOWNVOTE / NONE)
+    description: |
+      Đặt trạng thái bình chọn (`UPVOTE`, `DOWNVOTE` hoặc `NONE` để rút vote) của người dùng hiện tại trên một `Article` đang ở trạng thái `ACTIVE` (`REQ-SOC-014`, `SD-SOC-04`).
+      - Thao tác mang tính idempotent; mỗi người dùng chỉ có đúng 1 bản ghi Vote trên mỗi Article (`NFR-06.6`, `BR-18`).
+      - Khi rút vote (`NONE`), hệ thống cập nhật trạng thái bản ghi về `NONE` và **không xóa vật lý bản ghi** (`BR-18`).
+      - Cho phép tác giả tự vote bài viết của chính mình (`BR-18`). **Không sinh `Notification`** (`FR-09`, `BR-19`).
+      - Lưu ý: `Question` không có tính năng Vote trực tiếp (`BR-18`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: voteArticle
+    tags:
+      - Social
+    x-api-id: API-SOC-18
+    x-req: REQ-SOC-014
+    x-uc: UC-SOC-014
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: articleId
+        in: path
+        required: true
+        description: "UUID của bài viết y khoa đang ACTIVE"
+        schema:
+          type: string
+          format: uuid
+          example: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - state
+            properties:
+              state:
+                type: string
+                enum: [UPVOTE, DOWNVOTE, NONE]
+                description: "Trạng thái bình chọn mong muốn (UPVOTE: +1, DOWNVOTE: -1, NONE: rút vote)"
+                example: "UPVOTE"
+          examples:
+            upvote:
+              value:
+                state: "UPVOTE"
+            downvote:
+              value:
+                state: "DOWNVOTE"
+            clearVote:
+              value:
+                state: "NONE"
+    responses:
+      '200':
+        description: "Cập nhật trạng thái vote bài viết thành công, trả về bộ đếm và điểm số mới nhất"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - upvoteCount
+                - downvoteCount
+                - score
+                - myVote
+              properties:
+                upvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 43
+                downvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 2
+                score:
+                  type: integer
+                  description: "Điểm số mới = upvoteCount - downvoteCount"
+                  example: 41
+                myVote:
+                  type: string
+                  enum: [UPVOTE, DOWNVOTE, NONE]
+                  example: "UPVOTE"
+            examples:
+              upvoted:
+                value:
+                  upvoteCount: 43
+                  downvoteCount: 2
+                  score: 41
+                  myVote: "UPVOTE"
+              cleared:
+                value:
+                  upvoteCount: 42
+                  downvoteCount: 2
+                  score: 40
+                  myVote: "NONE"
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/comments/{commentId}/vote:
+  put:
+    summary: Đánh giá bình luận hoặc phản hồi (UPVOTE / DOWNVOTE / NONE)
+    description: |
+      Đặt trạng thái bình chọn (`UPVOTE`, `DOWNVOTE` hoặc `NONE` để rút vote) của người dùng hiện tại trên một `Comment` hoặc `Reply` đang `ACTIVE` (và root content cũng đang `ACTIVE`) theo `REQ-SOC-015` và `SD-SOC-04`.
+      - Rút vote chuyển trạng thái về `NONE`, không xóa vật lý bản ghi (`BR-18`).
+      - Cho phép tự vote bình luận của chính mình; **không sinh `Notification`** (`FR-09`, `BR-19`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: voteComment
+    tags:
+      - Social
+    x-api-id: API-SOC-19
+    x-req: REQ-SOC-015
+    x-uc: UC-SOC-015
+    security:
+      - bearerAuth: []
+    parameters:
+      - name: commentId
+        in: path
+        required: true
+        description: "UUID của bình luận hoặc phản hồi đang ACTIVE"
+        schema:
+          type: string
+          format: uuid
+          example: "c1d2e3f4-a5b6-4c8d-9e0f-1a2b3c4d5e6f"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - state
+            properties:
+              state:
+                type: string
+                enum: [UPVOTE, DOWNVOTE, NONE]
+                description: "Trạng thái bình chọn mong muốn (UPVOTE, DOWNVOTE hoặc NONE)"
+                example: "UPVOTE"
+          examples:
+            upvote:
+              value:
+                state: "UPVOTE"
+            clearVote:
+              value:
+                state: "NONE"
+    responses:
+      '200':
+        description: "Cập nhật trạng thái vote bình luận thành công"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - upvoteCount
+                - downvoteCount
+                - score
+                - myVote
+              properties:
+                upvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 16
+                downvoteCount:
+                  type: integer
+                  minimum: 0
+                  example: 0
+                score:
+                  type: integer
+                  example: 16
+                myVote:
+                  type: string
+                  enum: [UPVOTE, DOWNVOTE, NONE]
+                  example: "UPVOTE"
+            examples:
+              upvoted:
+                value:
+                  upvoteCount: 16
+                  downvoteCount: 0
+                  score: 16
+                  myVote: "UPVOTE"
+              cleared:
+                value:
+                  upvoteCount: 15
+                  downvoteCount: 0
+                  score: 15
+                  myVote: "NONE"
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+/bookmarks:
+  get:
+    summary: Lấy danh sách câu hỏi và bài viết đã lưu trữ (Bookmark) của tôi
+    description: |
+      Trả về danh sách các `Question` và `Article` mà chính người dùng hiện tại đã lưu (Bookmark), sắp xếp theo `bookmarkedAt` giảm dần (mới lưu nhất trước) và phân trang cursor-based tối đa 20 phần tử/trang (`REQ-SOC-017`, `NFR-01.3`).
+      - Nếu nội dung đã bị xóa mềm (`DELETED`), mục Bookmark vẫn được giữ lại trong danh sách với `contentAvailable = false`, `author = null` và tiêu đề thay bằng nhãn `"[Nội dung đã bị xoá]"` (không lộ tiêu đề hay nội dung cũ) để người dùng có thể tự gỡ (`Unbookmark`, `FR-07`).
+      - Mỗi người dùng chỉ xem được danh sách Bookmark của chính mình.
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: listMyBookmarks
+    tags:
+      - Social
+    x-api-id: API-SOC-21
+    x-req: REQ-SOC-017
+    x-uc: UC-SOC-017
+    security:
+      - bearerAuth: []
+    parameters:
+      - $ref: '../components/common.yaml#/components/parameters/cursorParam'
+      - $ref: '../components/common.yaml#/components/parameters/sizeParam'
+    responses:
+      '200':
+        description: "Danh sách nội dung đã lưu (Bookmark) của người dùng hiện tại"
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '../components/common.yaml#/components/schemas/CursorPaginationResponse'
+              type: object
+              required:
+                - items
+                - size
+                - nextCursor
+                - hasMore
+              properties:
+                items:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                      - targetType
+                      - targetId
+                      - contentAvailable
+                      - title
+                      - author
+                      - bookmarkedAt
+                    properties:
+                      targetType:
+                        type: string
+                        enum: [QUESTION, ARTICLE]
+                        example: "ARTICLE"
+                      targetId:
+                        type: string
+                        format: uuid
+                        example: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                      contentAvailable:
+                        type: boolean
+                        description: "true nếu nội dung còn ACTIVE; false nếu nội dung đã bị DELETED"
+                        example: true
+                      title:
+                        type: string
+                        maxLength: 300
+                        description: "Tiêu đề nội dung nếu contentAvailable = true; bằng \"[Nội dung đã bị xoá]\" nếu nội dung đã bị xóa"
+                        example: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                      author:
+                        description: "Thông tin tóm tắt tác giả (null nếu nội dung đã bị DELETED)"
+                        oneOf:
+                          - $ref: '../components/common.yaml#/components/schemas/AuthorSummary'
+                          - type: "null"
+                      bookmarkedAt:
+                        type: string
+                        format: date-time
+                        description: "Thời điểm người dùng lưu Bookmark (UTC)"
+                        example: "2026-11-21T09:15:00Z"
+            examples:
+              bookmarksWithDeletedTarget:
+                summary: "Danh sách Bookmark gồm bài viết đang hoạt động và câu hỏi đã bị xoá mềm"
+                value:
+                  items:
+                    - targetType: "ARTICLE"
+                      targetId: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                      contentAvailable: true
+                      title: "Hướng dẫn dự phòng và kiểm soát tăng huyết áp tại nhà theo khuyến cáo 2026"
+                      author:
+                        id: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+                        username: "bs_nguyenvananh"
+                        displayName: "BS. Nguyễn Văn Anh"
+                        avatarUrl: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+                        verifiedDoctor: true
+                      bookmarkedAt: "2026-11-21T09:15:00Z"
+                    - targetType: "QUESTION"
+                      targetId: "99887766-5544-4332-8110-00ffeeddccbb"
+                      contentAvailable: false
+                      title: "[Nội dung đã bị xoá]"
+                      author: null
+                      bookmarkedAt: "2026-11-18T11:20:00Z"
+                  size: 20
+                  nextCursor: null
+                  hasMore: false
+                  totalItems: 2
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'
+
+  put:
+    summary: Thêm hoặc hủy lưu trữ nội dung (Idempotent PUT toggle)
+    description: |
+      Bật (`bookmarked = true`) hoặc tắt (`bookmarked = false`) trạng thái lưu trữ Bookmark của người dùng hiện tại đối với một `Question` hoặc `Article` (`REQ-SOC-016`).
+      - Thao tác mang tính idempotent: bật khi đã có hoặc tắt khi chưa có (với nội dung tồn tại) vẫn trả `200 OK` mà không tạo bản ghi trùng (`NFR-06.5`).
+      - Khi bật (`bookmarked = true`): nội dung bắt buộc phải tồn tại và ở trạng thái `ACTIVE`, nếu không trả `404 NOT_FOUND`.
+      - Khi tắt (`bookmarked = false`): cho phép gỡ cả Bookmark đang trỏ tới nội dung đã `DELETED` (`FR-07`); chỉ trả `404 NOT_FOUND` nếu nội dung không tồn tại và người dùng không có Bookmark tương ứng.
+      - **Không sinh `Notification`** (`BR-19`).
+
+      **Quyền truy cập (RBAC):** `NORMAL_USER`, `VERIFIED_DOCTOR` (`Account.status = ACTIVE`).
+      - Tài khoản `ADMIN` bị từ chối với `403 ROLE_NOT_ALLOWED` (`BR-03`).
+    operationId: toggleBookmark
+    tags:
+      - Social
+    x-api-id: API-SOC-20
+    x-req: REQ-SOC-016
+    x-uc: UC-SOC-016
+    security:
+      - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - targetType
+              - targetId
+              - bookmarked
+            properties:
+              targetType:
+                type: string
+                enum: [QUESTION, ARTICLE]
+                description: "Loại nội dung lưu trữ"
+                example: "ARTICLE"
+              targetId:
+                type: string
+                format: uuid
+                description: "UUID của Question hoặc Article"
+                example: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+              bookmarked:
+                type: boolean
+                description: "true để lưu Bookmark, false để gỡ Bookmark"
+                example: true
+          examples:
+            bookmark:
+              value:
+                targetType: "ARTICLE"
+                targetId: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                bookmarked: true
+            unbookmark:
+              value:
+                targetType: "ARTICLE"
+                targetId: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                bookmarked: false
+    responses:
+      '200':
+        description: "Cập nhật trạng thái Bookmark thành công"
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - targetType
+                - targetId
+                - bookmarked
+                - bookmarkedAt
+              properties:
+                targetType:
+                  type: string
+                  enum: [QUESTION, ARTICLE]
+                  example: "ARTICLE"
+                targetId:
+                  type: string
+                  format: uuid
+                  example: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                bookmarked:
+                  type: boolean
+                  example: true
+                bookmarkedAt:
+                  type: ["string", "null"]
+                  format: date-time
+                  description: "Thời điểm lưu Bookmark nếu bookmarked = true; null nếu đã gỡ"
+                  example: "2026-11-21T09:15:00Z"
+            examples:
+              bookmarked:
+                value:
+                  targetType: "ARTICLE"
+                  targetId: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                  bookmarked: true
+                  bookmarkedAt: "2026-11-21T09:15:00Z"
+              unbookmarked:
+                value:
+                  targetType: "ARTICLE"
+                  targetId: "f1e2d3c4-b5a6-7980-1a2b-3c4d5e6f7a8b"
+                  bookmarked: false
+                  bookmarkedAt: null
+      '400':
+        $ref: '../components/common.yaml#/components/responses/BadRequestError'
+      '401':
+        $ref: '../components/common.yaml#/components/responses/UnauthorizedError'
+      '403':
+        $ref: '../components/common.yaml#/components/responses/ForbiddenError'
+      '404':
+        $ref: '../components/common.yaml#/components/responses/NotFoundError'
+      '422':
+        $ref: '../components/common.yaml#/components/responses/ValidationError'
+      '500':
+        $ref: '../components/common.yaml#/components/responses/InternalServerError'

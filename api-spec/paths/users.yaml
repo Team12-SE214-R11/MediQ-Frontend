@@ -1,0 +1,673 @@
+# MediQ — User Management · OpenAPI 3.1
+# Nguồn: SRS 3.1.3.2, 3.1.4, REQ-USR-001..004, BR-24..30.
+/users/me:
+  get:
+    summary: Xem hồ sơ của chính mình
+    description: Chỉ NORMAL_USER hoặc VERIFIED_DOCTOR ACTIVE. Account lấy từ Access Token; không nhận userId của
+      tài khoản khác. Không trả email, passwordHash, dữ liệu phiên hoặc TOTP. Không thay đổi dữ liệu.
+    tags:
+    - Users
+    x-api-id: API-USR-01
+    x-req: REQ-USR-001
+    x-uc: UC-USR-001.1
+    security:
+    - bearerAuth: []
+    operationId: getOwnProfile
+    responses:
+      '200':
+        description: Hồ sơ hiện tại; trường chưa có giá trị trả null.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/PublicProfile'
+            examples:
+              normal:
+                summary: Thành viên chưa có avatar hoặc Doctor Profile.
+                value:
+                  id: c33f1067-8c72-42b3-b8ec-46238902f331
+                  username: nguyen_duy
+                  displayName: Nguyễn Duy
+                  avatarUrl: null
+                  bio: Quan tâm đến sức khoẻ cộng đồng.
+                  verifiedDoctor: false
+                  status: ACTIVE
+                  doctorProfileUrl: null
+              doctor:
+                summary: Bác sĩ đã xác minh, profile đang công khai.
+                value:
+                  id: 46a6023f-796b-4b7f-a7f5-93982fa7d777
+                  username: bacsi_an
+                  displayName: Bác sĩ An
+                  avatarUrl: https://media.mediq.health/avatars/264c9ae7/thumbnail.webp
+                  bio: Bác sĩ nội khoa.
+                  verifiedDoctor: true
+                  status: ACTIVE
+                  doctorProfileUrl: /doctors/46a6023f-796b-4b7f-a7f5-93982fa7d777
+      '401':
+        $ref: '#/x-responses/SessionError'
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+  patch:
+    summary: Cập nhật displayName và Bio của chính mình
+    description: Chỉ NORMAL_USER hoặc VERIFIED_DOCTOR ACTIVE. Server trim chuỗi trước kiểm tra; displayName luôn
+      bắt buộc kể cả khi chỉ sửa Bio. Bỏ qua bio thì giữ nguyên, chuỗi rỗng thì xoá giới thiệu, null bị từ chối.
+      Email và username bất biến; không đổi avatar, role hoặc status qua endpoint này. Cập nhật có hiệu lực ngay
+      tại mọi nơi hiển thị tác giả và giới thiệu Doctor Profile, không tạo Revision.
+    tags:
+    - Users
+    x-api-id: API-USR-02
+    x-req: REQ-USR-001
+    x-uc: UC-USR-001.2
+    security:
+    - bearerAuth: []
+    operationId: updateOwnProfile
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+            - displayName
+            properties:
+              displayName:
+                type: string
+                minLength: 3
+                maxLength: 100
+                description: Sau trim chỉ chữ cái Unicode (kể cả dấu tiếng Việt), chữ số 0-9, dấu cách và các ký
+                  tự _, -, .; server kiểm tra theo NFR-06.3.
+                x-db-source:
+                - accounts.display_name
+                x-db-kind: input
+                x-db-transform: trim trước kiểm tra; bắt buộc
+              bio:
+                type: string
+                maxLength: 500
+                description: Chuỗi rỗng để xoá phần giới thiệu; không nhận null.
+                x-db-source:
+                - accounts.bio
+                x-db-kind: input
+                x-db-transform: trim; bỏ trường giữ nguyên, chuỗi rỗng để xoá, không nhận null
+          examples:
+            update:
+              value:
+                displayName: Nguyễn Duy
+                bio: Quan tâm đến sức khoẻ cộng đồng.
+            clearBio:
+              value:
+                displayName: Nguyễn Duy
+                bio: ''
+    responses:
+      '200':
+        description: Đã lưu thay đổi. Trả hồ sơ sau cập nhật.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/PublicProfile'
+            examples:
+              updated:
+                value:
+                  id: c33f1067-8c72-42b3-b8ec-46238902f331
+                  username: nguyen_duy
+                  displayName: Nguyễn Duy
+                  avatarUrl: null
+                  bio: Quan tâm đến sức khoẻ cộng đồng.
+                  verifiedDoctor: false
+                  status: ACTIVE
+                  doctorProfileUrl: null
+      '400':
+        $ref: ../components/common.yaml#/components/responses/BadRequestError
+      '401':
+        $ref: '#/x-responses/SessionError'
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '422':
+        description: Dữ liệu sai; không thay đổi hồ sơ khi có lỗi.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              required:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Vui lòng nhập tên hiển thị.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: displayName
+                    code: REQUIRED
+                    message: Vui lòng nhập tên hiển thị.
+              blank:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Tên hiển thị không được rỗng.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: displayName
+                    code: BLANK
+                    message: Tên hiển thị không được rỗng.
+              short:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Tên hiển thị tối thiểu 3 ký tự.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: displayName
+                    code: MIN_LENGTH_NOT_REACHED
+                    message: Tên hiển thị tối thiểu 3 ký tự.
+              long:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Bio tối đa 500 ký tự.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: bio
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Bio tối đa 500 ký tự.
+              characters:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Tên hiển thị chứa ký tự không được phép.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: displayName
+                    code: INVALID_FORMAT
+                    message: Tên hiển thị chứa ký tự không được phép.
+              nullBio:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Bio phải là chuỗi; dùng chuỗi rỗng để xoá.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: bio
+                    code: INVALID_FORMAT
+                    message: Bio phải là chuỗi; dùng chuỗi rỗng để xoá.
+  delete:
+    summary: Tự xoá tài khoản và ẩn danh hoá dữ liệu
+    description: 'Chỉ NORMAL_USER hoặc VERIFIED_DOCTOR ACTIVE, xác nhận lại mật khẩu hiện tại. ADMIN bị từ chối.
+      Trong một atomic transaction: chuyển DELETED; thu hồi mọi Access/Refresh Token và Passkey; xoá email, mật
+      khẩu, TOTP, Bio, avatar cùng mọi variant; giải phóng email/username cũ; ẩn danh tác giả thành "Deleted MediQ
+      user"; xoá Bookmark/Notification của người gọi; giữ Vote nhưng cắt liên kết danh tính; huỷ hồ sơ xác minh
+      PENDING thành CANCELLED, xoá minh chứng/Doctor Profile và dữ liệu hành nghề theo BR-28; giải quyết Report
+      PENDING/REVIEWING nhắm vào Account; ghi audit log. Question/Article/Comment và Revision được giữ với tác giả
+      ẩn danh. Lỗi giao dịch rollback toàn bộ. Sau commit gửi EM-03 đến email cũ chỉ giữ tạm trong bộ nhớ; gửi email
+      thất bại không rollback và không lưu để retry. Không thể khôi phục; client xoá Access Token khỏi bộ nhớ.'
+    tags:
+    - Users
+    x-api-id: API-USR-06
+    x-req: REQ-USR-004
+    x-uc: UC-USR-004
+    security:
+    - bearerAuth: []
+    operationId: deleteOwnAccount
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+            - password
+            properties:
+              password:
+                type: string
+                format: password
+                minLength: 1
+                writeOnly: true
+                description: Mật khẩu hiện tại; thiếu hoặc rỗng trả 422; sai trả 403.
+                x-db-source:
+                - accounts.password_hash
+                x-db-kind: input-only
+                x-db-transform: xác nhận hash mật khẩu hiện tại; không lưu plaintext
+          example:
+            password: MediQ!Example2026
+    responses:
+      '204':
+        description: Tài khoản đã được xoá; không có body response.
+        headers:
+          Set-Cookie:
+            description: Xoá cookie với đúng Path đã phát hành.
+            schema:
+              type: string
+            example: refreshToken=; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=0
+      '400':
+        $ref: ../components/common.yaml#/components/responses/BadRequestError
+      '401':
+        $ref: '#/x-responses/SessionError'
+      '403':
+        description: ADMIN không được tự xoá; hoặc mật khẩu xác nhận sai.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              role:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Tài khoản quản trị không thể tự xoá.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              password:
+                value:
+                  status: 403
+                  code: INVALID_PASSWORD
+                  message: Mật khẩu xác nhận không đúng. Vui lòng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: Mật khẩu xác nhận thiếu hoặc rỗng; tài khoản không đổi.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              required:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Vui lòng nhập mật khẩu xác nhận.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: password
+                    code: REQUIRED
+                    message: Vui lòng nhập mật khẩu xác nhận.
+              blank:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Mật khẩu xác nhận không được rỗng.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: password
+                    code: BLANK
+                    message: Mật khẩu xác nhận không được rỗng.
+      '429':
+        description: Đã nhập sai mật khẩu xác nhận 5 lần trong 15 phút (bộ đếm riêng theo Account, dùng chung cho PUT /auth/password và DELETE /users/me, không khóa đăng nhập). Chờ hết Retry-After rồi thử lại.
+        headers:
+          Retry-After:
+            description: Số giây còn lại đến khi hết chặn.
+            schema:
+              type: integer
+              minimum: 1
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              TOO_MANY_REQUESTS:
+                value:
+                  status: 429
+                  code: TOO_MANY_REQUESTS
+                  message: Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau.
+                  details:
+                    retryAfterSeconds: 540
+                  timestamp: '2026-11-21T10:00:00Z'
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/users/me/avatar:
+  put:
+    summary: Tải lên hoặc thay avatar của chính mình
+    description: Chỉ NORMAL_USER hoặc VERIFIED_DOCTOR ACTIVE. Nhận một ảnh tĩnh JPEG, PNG, WEBP hoặc GIF tĩnh, tối
+      đa 10 Megabytes. Server kiểm tra MIME, magic bytes và tính tĩnh của GIF, không tin phần mở rộng tên file.
+      Tạo ba variant original, display (cạnh dài tối đa 1920px), thumbnail (cạnh dài tối đa 400px), giữ tỷ lệ. Áp
+      dụng ngay, không qua Image PENDING hay ORPHANED. Thay avatar purge mọi variant cũ; URL không chứa thông tin
+      định danh cá nhân. Không tạo Revision. avatarUrl trong AuthorSummary là thumbnailUrl mới. Lỗi kiểm tra giữ
+      avatar cũ. Theo DDL 01, avatar lưu prefix object trong accounts.avatar_key; không tạo dòng images vì bảng
+      images chỉ quản lý ảnh Content với vòng đời PENDING/CONFIRMED. imageId trong response là UUID của bộ object
+      avatar, sinh cùng prefix và không phải FK images.id. originalUrl/displayUrl/thumbnailUrl được suy ra từ prefix
+      đã lưu; không trả avatar_key.
+    tags:
+    - Users
+    x-api-id: API-USR-04
+    x-req: REQ-USR-003
+    x-uc: UC-USR-003.1
+    security:
+    - bearerAuth: []
+    operationId: updateAvatar
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+            - file
+            properties:
+              file:
+                type: string
+                format: binary
+                description: Một ảnh tĩnh hợp lệ, tối đa 10 Megabytes.
+          encoding:
+            file:
+              contentType: image/jpeg, image/png, image/webp, image/gif
+    responses:
+      '200':
+        description: Đã lưu thay đổi. Ba URL của avatar mới.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/AvatarInfo'
+            example:
+              imageId: 264c9ae7-72d8-47ec-9c89-e28384963041
+              originalUrl: https://media.mediq.health/avatars/264c9ae7-72d8-47ec-9c89-e28384963041/original.png
+              displayUrl: https://media.mediq.health/avatars/264c9ae7-72d8-47ec-9c89-e28384963041/display.webp
+              thumbnailUrl: https://media.mediq.health/avatars/264c9ae7-72d8-47ec-9c89-e28384963041/thumbnail.webp
+      '400':
+        $ref: ../components/common.yaml#/components/responses/BadRequestError
+      '401':
+        $ref: '#/x-responses/SessionError'
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '422':
+        description: Thiếu file, file quá lớn hoặc sai định dạng; không lưu ảnh mới.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              required:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Vui lòng chọn ảnh đại diện.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: file
+                    code: REQUIRED
+                    message: Vui lòng chọn ảnh đại diện.
+              size:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Mỗi ảnh tối đa 10 Megabytes.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: file
+                    code: FILE_TOO_LARGE
+                    message: Mỗi ảnh tối đa 10 Megabytes.
+              type:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Chỉ nhận JPEG, PNG, WEBP hoặc GIF tĩnh có magic bytes hợp lệ.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: file
+                    code: UNSUPPORTED_FILE_TYPE
+                    message: Chỉ nhận JPEG, PNG, WEBP hoặc GIF tĩnh có magic bytes hợp lệ.
+  delete:
+    summary: Xoá avatar, khôi phục hiển thị mặc định
+    description: Chỉ NORMAL_USER hoặc VERIFIED_DOCTOR ACTIVE, không nhận body. Purge avatar và mọi variant; avatarUrl
+      về null. Không có avatar vẫn trả 204 (idempotent). Các trường hồ sơ khác không đổi, không tạo Revision. Client
+      hiển thị avatar mặc định và thông điệp "Đã lưu thay đổi.".
+    tags:
+    - Users
+    x-api-id: API-USR-05
+    x-req: REQ-USR-003
+    x-uc: UC-USR-003.2
+    security:
+    - bearerAuth: []
+    operationId: deleteAvatar
+    responses:
+      '204':
+        description: Avatar đã được xoá hoặc vốn không tồn tại; không có body.
+      '401':
+        $ref: '#/x-responses/SessionError'
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/users/{userId}:
+  get:
+    summary: Xem Public profile của thành viên
+    description: Người xem phải là NORMAL_USER hoặc VERIFIED_DOCTOR ACTIVE; ADMIN bị từ chối. Public profile không
+      đồng nghĩa truy cập Guest. Trả 404 nếu Account mục tiêu không tồn tại, DELETED hoặc ADMIN. Account mục tiêu
+      SUSPENDED vẫn có hồ sơ với nhãn tương ứng. verifiedDoctor suy diễn từ role VERIFIED_DOCTOR và xác minh APPROVED.
+      Profile ẩn vẫn có Doctor Badge nếu đủ điều kiện nhưng doctorProfileUrl là null. Profile REVOKED còn công khai
+      vẫn có liên kết và nhãn "Không còn được xác minh" tại API-DV-11; verifiedDoctor là false. Không trả email
+      hoặc dữ liệu hành nghề riêng tư.
+    tags:
+    - Users
+    x-api-id: API-USR-03
+    x-req: REQ-USR-002
+    x-uc: UC-USR-002
+    security:
+    - bearerAuth: []
+    operationId: getPublicProfile
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/userIdParam
+    responses:
+      '200':
+        description: Hồ sơ công khai của Account mục tiêu.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/PublicProfile'
+            examples:
+              normal:
+                summary: Thành viên chưa có avatar hoặc Doctor Profile.
+                value:
+                  id: c33f1067-8c72-42b3-b8ec-46238902f331
+                  username: nguyen_duy
+                  displayName: Nguyễn Duy
+                  avatarUrl: null
+                  bio: Quan tâm đến sức khoẻ cộng đồng.
+                  verifiedDoctor: false
+                  status: ACTIVE
+                  doctorProfileUrl: null
+              doctor:
+                summary: Bác sĩ đã xác minh, profile đang công khai.
+                value:
+                  id: 46a6023f-796b-4b7f-a7f5-93982fa7d777
+                  username: bacsi_an
+                  displayName: Bác sĩ An
+                  avatarUrl: https://media.mediq.health/avatars/264c9ae7/thumbnail.webp
+                  bio: Bác sĩ nội khoa.
+                  verifiedDoctor: true
+                  status: ACTIVE
+                  doctorProfileUrl: /doctors/46a6023f-796b-4b7f-a7f5-93982fa7d777
+              suspended:
+                value:
+                  id: c33f1067-8c72-42b3-b8ec-46238902f331
+                  username: nguyen_duy
+                  displayName: Nguyễn Duy
+                  avatarUrl: null
+                  bio: Quan tâm đến sức khoẻ cộng đồng.
+                  verifiedDoctor: false
+                  status: SUSPENDED
+                  doctorProfileUrl: null
+      '401':
+        $ref: '#/x-responses/SessionError'
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '404':
+        $ref: ../components/common.yaml#/components/responses/NotFoundError
+      '422':
+        description: userId sai định dạng UUID.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              id:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: userId phải là UUID do server cấp.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: userId
+                    code: INVALID_FORMAT
+                    message: userId phải là UUID do server cấp.
+x-schemas:
+  PublicProfile:
+    description: DTO công khai và hồ sơ chính mình; không phải bản ghi accounts. Badge và liên kết Doctor Profile
+      là giá trị suy diễn.
+    allOf:
+    - $ref: ../components/common.yaml#/components/schemas/AuthorSummary
+    - type: object
+      required:
+      - bio
+      - status
+      - doctorProfileUrl
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+          pattern: ^[a-z0-9._-]{3,50}$
+          description: accounts.username; đã chuẩn hoá chữ thường khi đăng ký, bất biến, không kèm @.
+          x-db-source:
+          - accounts.username
+        displayName:
+          type: string
+          minLength: 3
+          maxLength: 100
+          description: accounts.display_name; 3–100 ký tự sau trim.
+          x-db-source:
+          - accounts.display_name
+        bio:
+          type:
+          - string
+          - 'null'
+          maxLength: 500
+          description: null nếu chưa thiết lập; chuỗi rỗng khi người dùng xoá.
+          x-db-source:
+          - accounts.bio
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - SUSPENDED
+          x-db-source:
+          - accounts.status
+        doctorProfileUrl:
+          type:
+          - string
+          - 'null'
+          format: uri-reference
+          description: Đường dẫn Doctor Profile công khai theo BR-32, kể cả REVOKED; null nếu không có hoặc bị ẩn.
+          x-db-source:
+          - doctor_profiles.account_id
+          - doctor_profiles.hidden
+          x-db-kind: derived
+          x-db-transform: liên kết nếu Profile tồn tại và hidden=false; REVOKED không tự ẩn; không trả khi Account
+            DELETED
+    unevaluatedProperties: false
+    x-db-mapping:
+      stored:
+        id: accounts.id
+        username: accounts.username
+        displayName: accounts.display_name
+        bio: accounts.bio
+        status: accounts.status
+      derived:
+        avatarUrl: accounts.avatar_key -> URL thumbnail của bộ object avatar; null nếu avatar_key null.
+        verifiedDoctor: accounts.role và hồ sơ APPROVED đang có hiệu lực, không lấy đơn giản hồ sơ mới nhất PENDING/REJECTED.
+        doctorProfileUrl: doctor_profiles.account_id/hidden; null nếu không có hoặc hidden=true, giữ liên kết REVOKED
+          còn công khai.
+      excluded:
+      - accounts.email
+      - accounts.password_hash
+      - accounts.totp_secret
+      - accounts.avatar_key
+      - refresh_tokens.token_hash
+  AvatarInfo:
+    description: Cùng wire ImageInfo nhưng lưu theo accounts.avatar_key; không tạo images row hoặc dùng vòng đời
+      ảnh Content. Prefix chuẩn avatars/<imageId>/ giữ UUID đầy đủ; tên variant và định dạng được Service quản lý.
+    allOf:
+    - $ref: ../components/common.yaml#/components/schemas/ImageInfo
+    - type: object
+      properties:
+        imageId:
+          x-db-source:
+          - accounts.avatar_key
+          x-db-kind: derived
+          x-db-transform: UUID của prefix avatar; không phải FK images.id
+        originalUrl:
+          x-db-source:
+          - accounts.avatar_key
+          x-db-kind: derived
+          x-db-transform: URL variant suy ra từ prefix avatar, không trả object key
+        displayUrl:
+          x-db-source:
+          - accounts.avatar_key
+          x-db-kind: derived
+          x-db-transform: URL variant suy ra từ prefix avatar, không trả object key
+        thumbnailUrl:
+          x-db-source:
+          - accounts.avatar_key
+          x-db-kind: derived
+          x-db-transform: URL variant suy ra từ prefix avatar, không trả object key
+    x-db-kind: derived
+    x-db-source:
+    - accounts.avatar_key
+x-responses:
+  SessionError:
+    description: UNAUTHENTICATED, TOKEN_INVALID, TOKEN_EXPIRED hoặc TOKEN_REVOKED. Token cũ của Account SUSPENDED/DELETED
+      trả TOKEN_REVOKED. Sau unsuspend, token phát hành trước hoặc tại sự kiện SUSPEND gần nhất vẫn bị từ chối;
+      Service lấy cutoff bền vững từ audit_logs, Redis chỉ là cache. Token mới sau cutoff được chấp nhận nếu
+      Account ACTIVE và đủ quyền. Logout/đổi mật khẩu giữ quy tắc Access Token tự hết hạn của SRS.
+    content:
+      application/json:
+        schema:
+          $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+        examples:
+          missing:
+            value:
+              status: 401
+              code: UNAUTHENTICATED
+              message: Vui lòng đăng nhập để tiếp tục.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+          invalid:
+            value:
+              status: 401
+              code: TOKEN_INVALID
+              message: Token không hợp lệ. Vui lòng đăng nhập lại.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+          expired:
+            value:
+              status: 401
+              code: TOKEN_EXPIRED
+              message: Phiên hết hạn. Vui lòng làm mới token hoặc đăng nhập lại.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'
+          revoked:
+            value:
+              status: 401
+              code: TOKEN_REVOKED
+              message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+              details: null
+              timestamp: '2026-11-21T10:00:00Z'

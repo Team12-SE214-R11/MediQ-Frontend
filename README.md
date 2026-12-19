@@ -17,23 +17,13 @@ Các luồng đăng ký, xác minh email, đăng nhập, refresh token và đăn
 
 ## Sinh kiểu dữ liệu API
 
-Script `pnpm api:types` đọc OpenAPI từ **repository MediQ-Docs đặt cạnh checkout này**, không lấy spec từ bên trong frontend:
-
-```text
-SE214/
-├── MediQ-Frontend/
-└── MediQ-Docs/
-    └── Architecture-And-Database-Design/04-API-Specification/openapi.yaml
-```
-
-Nếu chưa có docs, clone trước rồi sinh lại types:
+Script `pnpm api:types` đọc bản sao hợp đồng OpenAPI nằm trong `api-spec/` (đồng bộ thủ công từ repository tài liệu của nhóm) và sinh kiểu dữ liệu:
 
 ```sh
-git clone https://github.com/Team12-SE214-R11/MediQ-Docs.git ../MediQ-Docs
 pnpm api:types
 ```
 
-Kết quả được ghi vào `src/api/generated.ts` và commit cùng thay đổi API. Script chạy `openapi-typescript` với TypeScript 5 riêng vì công cụ này chưa tương thích TypeScript 7 của dự án. Build thông thường và CI dùng file đã sinh, không cần checkout docs.
+Khi hợp đồng API thay đổi, cập nhật `api-spec/` trước rồi sinh lại types. Kết quả được ghi vào `src/api/generated.ts` và commit cùng thay đổi API. Script chạy `openapi-typescript` với TypeScript 5 riêng vì công cụ này chưa tương thích TypeScript 7 của dự án. Build thông thường và CI dùng file đã sinh.
 
 ## Kiểm tra
 

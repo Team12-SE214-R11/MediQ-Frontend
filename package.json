@@ -10,7 +10,7 @@
     "lint": "oxlint",
     "test": "node --experimental-vm-modules --test tests/*.test.mjs",
     "preview": "vite preview",
-    "api:types": "pnpm dlx --package openapi-typescript@7.13.0 --package typescript@5.9.3 openapi-typescript ../MediQ-Docs/Architecture-And-Database-Design/04-API-Specification/openapi.yaml -o src/api/generated.ts"
+    "api:types": "pnpm dlx --package openapi-typescript@7.13.0 --package typescript@5.9.3 openapi-typescript api-spec/openapi.yaml -o src/api/generated.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",

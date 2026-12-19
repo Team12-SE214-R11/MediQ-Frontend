@@ -1,0 +1,636 @@
+# =============================================================================
+# Dự án: MediQ — Mạng xã hội Hỏi & Đáp Y tế
+# Học phần: SE214 - Công nghệ Phần mềm Chuyên sâu
+# Phân hệ: API Specification — Components Dùng Chung (Reusable Components)
+# File: 04-API-Specification/components/common.yaml
+# Tiêu chuẩn: OpenAPI 3.1.0, RFC 7807 (Problem Details), SRS mục 3.1.4
+# =============================================================================
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Chuẩn xác thực phân quyền qua JWT Access Token.
+        Client gửi token trong Header: `Authorization: Bearer <accessToken>`.
+        Áp dụng cho mọi API yêu cầu đăng nhập (Normal User, Verified Doctor, Admin).
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: refreshToken
+      description: |
+        Refresh Token được lưu trữ trong HttpOnly Cookie để bảo vệ chống XSS.
+        Được sử dụng trong các luồng quay vòng token (Token Rotation) tại `/auth/refresh` và `/auth/logout`.
+
+  parameters:
+    pageParam:
+      name: page
+      in: query
+      required: false
+      description: "Số thứ tự trang cần lấy trong phân trang offset-based (bắt đầu từ 1, mặc định 1)"
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+        example: 1
+
+    sizeParam:
+      name: size
+      in: query
+      required: false
+      description: "Số lượng bản ghi trên một trang (tối thiểu 1, tối đa 20 theo chuẩn NFR-01.3 & SRS 3.1.4.3, mặc định 20)"
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 20
+        default: 20
+        example: 20
+
+    cursorParam:
+      name: cursor
+      in: query
+      required: false
+      description: "Con trỏ chuỗi opaque do server cấp cho phân trang cursor-based. Bỏ trống ở trang đầu tiên."
+      schema:
+        type: [string, 'null']
+        example: "eyJjcmVhdGVkQXQiOiIyMDI2LTExLTIwVDEwOjAwOjAwWiIsImlkIjoiYTFiMmMzZDQifQ=="
+
+    idParam:
+      name: id
+      in: path
+      required: true
+      description: "Định danh duy nhất UUID của tài nguyên"
+      schema:
+        type: string
+        format: uuid
+        example: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+
+    userIdParam:
+      name: userId
+      in: path
+      required: true
+      description: "Định danh duy nhất UUID của người dùng (Account)"
+      schema:
+        type: string
+        format: uuid
+        example: "c4d5e6f7-a8b9-0c1d-2e3f-4a5b6c7d8e9f"
+
+    tagIdParam:
+      name: tagId
+      in: path
+      required: true
+      description: "Định danh duy nhất UUID của chuyên khoa / Tag"
+      schema:
+        type: string
+        format: uuid
+        example: "b8f72922-38e5-4a62-a567-93e506929c41"
+
+  schemas:
+    # -------------------------------------------------------------------------
+    # 1. Cấu trúc lỗi hệ thống (RFC 7807 & SRS 3.1.4.4)
+    # -------------------------------------------------------------------------
+    FieldErrorItem:
+      type: object
+      description: "Chi tiết lỗi của từng trường dữ liệu không hợp lệ (chỉ xuất hiện trong mảng errors của lỗi 422)"
+      required:
+        - field
+        - code
+        - message
+      properties:
+        field:
+          type: string
+          description: "Tên trường JSON gặp lỗi (chuẩn camelCase)"
+          example: "title"
+        code:
+          type: string
+          description: "Mã lỗi nghiệp vụ theo trường (UPPER_SNAKE_CASE)"
+          enum:
+            - REQUIRED
+            - BLANK
+            - MAX_LENGTH_EXCEEDED
+            - MIN_LENGTH_NOT_REACHED
+            - INVALID_FORMAT
+            - OUT_OF_RANGE
+            - TOO_MANY_ITEMS
+            - TOO_MANY_PENDING_IMAGES
+            - INVALID_IMAGE_ID
+            - INVALID_TAG_ID
+            - FILE_TOO_LARGE
+            - UNSUPPORTED_FILE_TYPE
+            - PASSWORD_POLICY_VIOLATION
+            - PASSWORD_UNCHANGED
+          example: "MAX_LENGTH_EXCEEDED"
+        message:
+          type: string
+          description: "Thông điệp giải thích lỗi cụ thể bằng tiếng Việt dành cho người dùng"
+          example: "Tiêu đề không được vượt quá 300 ký tự."
+
+    ErrorResponse:
+      type: object
+      description: "Chuẩn phản hồi lỗi hệ thống theo RFC 7807 và SRS mục 3.1.4.4"
+      required:
+        - status
+        - code
+        - message
+        - timestamp
+      properties:
+        status:
+          type: integer
+          description: "Mã trạng thái HTTP tương ứng"
+          example: 422
+        code:
+          type: string
+          description: "Mã lỗi định danh ổn định toàn hệ thống (UPPER_SNAKE_CASE)"
+          example: "VALIDATION_FAILED"
+        message:
+          type: string
+          description: "Thông điệp tiếng Việt thân thiện, nêu rõ nguyên nhân và hướng khắc phục"
+          example: "Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu."
+        errors:
+          type: [array, 'null']
+          description: "Danh sách chi tiết lỗi cho từng trường (chỉ có khi status là 422, null đối với các lỗi khác)"
+          items:
+            $ref: '#/components/schemas/FieldErrorItem'
+        details:
+          type: [object, 'null']
+          description: "Thông tin bổ sung tùy ngữ cảnh lỗi (ví dụ: suspendedUntil, lockExpiresAt, consentVersion)"
+          additionalProperties: true
+          example: null
+        timestamp:
+          type: string
+          format: date-time
+          description: "Thời điểm phát sinh lỗi theo chuẩn ISO 8601 UTC"
+          example: "2026-11-21T11:30:00Z"
+
+    # -------------------------------------------------------------------------
+    # 2. Chuẩn phân trang (Pagination Schemas — SRS 3.1.4.3 & NFR-01.3)
+    # -------------------------------------------------------------------------
+    PageMetadata:
+      type: object
+      description: "Thông tin phân trang theo trang (Offset-based) cho các danh sách quản trị hoặc tìm kiếm"
+      required:
+        - page
+        - size
+        - totalItems
+        - totalPages
+      properties:
+        page:
+          type: integer
+          description: "Chỉ số trang hiện tại (bắt đầu từ 1)"
+          minimum: 1
+          example: 1
+        size:
+          type: integer
+          description: "Số lượng bản ghi trên mỗi trang (tối đa 20 theo NFR-01.3)"
+          minimum: 1
+          maximum: 20
+          example: 20
+        totalItems:
+          type: integer
+          description: "Tổng số bản ghi thỏa mãn điều kiện lọc"
+          minimum: 0
+          example: 85
+        totalPages:
+          type: integer
+          description: "Tổng số trang có sẵn"
+          minimum: 0
+          example: 5
+
+    PaginationResponse:
+      allOf:
+        - $ref: '#/components/schemas/PageMetadata'
+      type: object
+      description: "Khung phản hồi phân trang phẳng theo SRS 3.1.4.3 (PageMetadata)"
+      required:
+        - items
+        - page
+        - size
+        - totalItems
+        - totalPages
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          description: "Danh sách các phần tử dữ liệu trả về (tối đa 20 phần tử/trang theo NFR-01.3)"
+          items:
+            type: object
+
+    CursorMetadata:
+      type: object
+      description: "Thông tin phân trang theo con trỏ (Cursor-based) cho Feeds, Comments và Notifications (NFR-01.3)"
+      required:
+        - size
+        - nextCursor
+        - hasMore
+      properties:
+        size:
+          type: integer
+          description: "Số lượng bản ghi thực tế yêu cầu hoặc trả về"
+          minimum: 1
+          maximum: 20
+          example: 20
+        nextCursor:
+          type: [string, 'null']
+          description: "Con trỏ opaque để truy vấn trang kế tiếp. Trả về null nếu đã tới cuối danh sách."
+          example: "eyJjcmVhdGVkQXQiOiIyMDI2LTExLTIwVDA5OjMwOjAwWiIsImlkIjoiZjRhYjM4ZTUtNGM1NiJ9"
+        hasMore:
+          type: boolean
+          description: "Cờ báo hiệu còn bản ghi kế tiếp hay không (true: còn dữ liệu để 'Xem thêm')"
+          example: true
+        totalItems:
+          type: [integer, 'null']
+          description: "Tổng số bản ghi (tùy chọn, chỉ trả về khi server tính toán được mà không làm chậm truy vấn)"
+          example: 120
+
+    CursorPaginationResponse:
+      allOf:
+        - $ref: '#/components/schemas/CursorMetadata'
+      type: object
+      description: "Khung phản hồi phân trang phẳng theo SRS 3.1.4.3 (CursorMetadata)"
+      required:
+        - items
+        - size
+        - nextCursor
+        - hasMore
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          description: "Danh sách các phần tử dữ liệu trả về (tối đa 20 phần tử/trang theo NFR-01.3)"
+          items:
+            type: object
+
+    # -------------------------------------------------------------------------
+    # 3. Schemas dữ liệu tái sử dụng (Reusable Domain Entities — SRS 3.1.4.1)
+    # -------------------------------------------------------------------------
+    AuthorSummary:
+      type: object
+      description: "Thông tin tóm tắt của tác giả nội dung (Account) theo chuẩn SRS 3.1.4.1"
+      required:
+        - id
+        - username
+        - displayName
+        - avatarUrl
+        - verifiedDoctor
+      properties:
+        id:
+          x-db-kind: persisted
+          x-db-source: [accounts.id]
+          type: string
+          format: uuid
+          description: "Định danh duy nhất UUID của tài khoản tác giả"
+          example: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+        username:
+          x-db-kind: persisted
+          x-db-source: [accounts.username]
+          type: string
+          description: "Tên đăng nhập duy nhất, không kèm tiền tố @"
+          example: "bs_nguyenvananh"
+        displayName:
+          x-db-kind: persisted
+          x-db-source: [accounts.display_name]
+          type: string
+          description: "Tên hiển thị công khai của tác giả"
+          example: "BS. Nguyễn Văn Anh"
+        avatarUrl:
+          x-db-kind: derived
+          x-db-source: [accounts.avatar_key]
+          x-db-transform: "URL thumbnail suy ra từ avatar_key; null khi chưa có avatar."
+          type: [string, 'null']
+          format: uri
+          description: "Đường dẫn URL ảnh thu nhỏ (thumbnailUrl) của avatar; null nếu người dùng chưa cập nhật avatar"
+          example: "https://media.mediq.health/avatars/thumbnail/a1b2c3d4.webp"
+        verifiedDoctor:
+          x-db-kind: derived
+          x-db-source: [accounts.role, doctor_verifications.status]
+          x-db-transform: "Badge tính tại thời điểm đọc theo BR-05; không lưu boolean riêng."
+          type: boolean
+          description: "true nếu tài khoản là Bác sĩ đã xác minh (role VERIFIED_DOCTOR và trạng thái hồ sơ APPROVED theo BR-05)"
+          example: true
+
+    TagSummary:
+      type: object
+      description: "Thông tin tóm tắt của thẻ phân loại / chuyên khoa y tế (SRS 3.1.4.1)"
+      required:
+        - id
+        - name
+      properties:
+        id:
+          x-db-kind: persisted
+          x-db-source: [tags.id]
+          type: string
+          format: uuid
+          description: "Định danh duy nhất UUID của Tag"
+          example: "b8f72922-38e5-4a62-a567-93e506929c41"
+        name:
+          x-db-kind: persisted
+          x-db-source: [tags.name]
+          type: string
+          description: "Tên chuyên khoa hoặc chủ đề y tế gắn thẻ"
+          example: "Tim mạch"
+
+    ImageInfo:
+      type: object
+      description: "Thông tin chi tiết về tệp hình ảnh đính kèm nội dung y khoa được lưu trữ trên MinIO (CI-05 & SRS 3.1.4.1)"
+      required:
+        - imageId
+        - originalUrl
+        - displayUrl
+        - thumbnailUrl
+      properties:
+        imageId:
+          x-db-kind: derived
+          x-db-source: [images.id, accounts.avatar_key]
+          x-db-transform: "Content: images.id; API-USR-04: UUID prefix trong accounts.avatar_key, không tạo images row cho avatar."
+          type: string
+          format: uuid
+          description: "Định danh duy nhất UUID của hình ảnh"
+          example: "d3e4f5a6-b7c8-9d0e-1f2a-3b4c5d6e7f8a"
+        originalUrl:
+          x-db-kind: derived
+          x-db-source: [images.original_key, accounts.avatar_key]
+          x-db-transform: "URL phục vụ qua gateway từ khóa storage theo ngữ cảnh content/avatar, không expose object key."
+          type: string
+          format: uri
+          description: "Đường dẫn URL tải ảnh gốc với độ phân giải đầy đủ (giữ nguyên điểm ảnh và chất lượng, không encode lại, đã xoá metadata riêng tư)"
+          example: "https://media.mediq.health/images/original/d3e4f5a6.jpg"
+        displayUrl:
+          x-db-kind: derived
+          x-db-source: [images.display_key, accounts.avatar_key]
+          x-db-transform: "URL gateway variant display; avatar dùng prefix avatar_key."
+          type: string
+          format: uri
+          description: "Đường dẫn URL ảnh tối ưu hiển thị trên giao diện web/mobile (cạnh dài tối đa 1920px)"
+          example: "https://media.mediq.health/images/display/d3e4f5a6.webp"
+        thumbnailUrl:
+          x-db-kind: derived
+          x-db-source: [images.thumbnail_key, accounts.avatar_key]
+          x-db-transform: "URL gateway variant thumbnail; avatar dùng prefix avatar_key."
+          type: string
+          format: uri
+          description: "Đường dẫn URL ảnh thu nhỏ phục vụ xem trước hoặc danh sách (cạnh dài tối đa 400px)"
+          example: "https://media.mediq.health/images/thumbnail/d3e4f5a6.webp"
+
+    AuditLogSummary:
+      type: object
+      additionalProperties: false
+      description: "Bản ghi nhật ký kiểm toán bất biến phục vụ thanh tra quản trị (REQ-ADM-015, NFR-07, BR-29, bảng audit_logs trong 05_governance.sql)"
+      required:
+        - id
+        - actorId
+        - actorUsername
+        - action
+        - targetType
+        - targetId
+        - metadata
+        - createdAt
+      properties:
+        id:
+          x-db-kind: persisted
+          x-db-source: [audit_logs.id]
+          type: string
+          format: uuid
+          description: "Định danh UUID của bản ghi audit log"
+          example: "e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b"
+        actorId:
+          x-db-kind: persisted
+          x-db-source: [audit_logs.actor_id]
+          type: [string, 'null']
+          format: uuid
+          description: "UUID của tài khoản thực hiện thao tác (null đối với tác vụ nền tự động của hệ thống)"
+          example: "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d"
+        actorUsername:
+          x-db-kind: derived
+          x-db-source: [accounts.username, audit_logs.actor_id]
+          x-db-transform: "LEFT JOIN actor; null nếu hệ thống hoặc Account DELETED theo BR-29."
+          type: [string, 'null']
+          description: "Username của người thực hiện; null đối với tác vụ hệ thống hoặc khi Account đã DELETED (không lộ username cũ theo BR-29)"
+          example: "admin"
+        action:
+          x-db-kind: persisted
+          x-db-source: [audit_logs.action]
+          type: string
+          maxLength: 100
+          pattern: '^[A-Z][A-Z0-9_]*$'
+          description: "Mã hành động kiểm toán tập mở theo SRS và DDL 05_governance.sql (ví dụ: SUSPEND, UNSUSPEND, REPORT_REVIEW_STARTED, REPORT_RESOLVED, REPORT_REJECTED, REPORT_REOPENED, CONTENT_REMOVED, CREATE_TAG, DELETE_TAG, VERIFICATION_APPROVED, VERIFICATION_REJECTED, VERIFICATION_REVOKED, VERIFICATION_REOPENED)"
+          examples:
+            - SUSPEND
+            - UNSUSPEND
+            - REPORT_REVIEW_STARTED
+            - REPORT_RESOLVED
+            - REPORT_REJECTED
+            - REPORT_REOPENED
+            - CONTENT_REMOVED
+            - CREATE_TAG
+            - DELETE_TAG
+        targetType:
+          x-db-kind: persisted
+          x-db-source: [audit_logs.target_type]
+          type: string
+          maxLength: 50
+          pattern: '^[A-Z][A-Z0-9_]*$'
+          description: "Loại thực thể đích tập mở theo 00-Conventions-And-ERD-Overview.md & 05_governance.sql (ví dụ: ACCOUNT, DOCTOR_VERIFICATION, QUESTION, ARTICLE, COMMENT, REPORT, TAG)"
+          examples:
+            - ACCOUNT
+            - DOCTOR_VERIFICATION
+            - QUESTION
+            - ARTICLE
+            - COMMENT
+            - REPORT
+            - TAG
+        targetId:
+          x-db-kind: persisted
+          x-db-source: [audit_logs.target_id]
+          type: string
+          format: uuid
+          description: "UUID của thực thể mục tiêu"
+          example: "c4d5e6f7-a8b9-0c1d-2e3f-4a5b6c7d8e9f"
+        metadata:
+          x-db-kind: derived
+          x-db-source: [audit_logs.metadata]
+          x-db-transform: "JSON object không null; che PII khi chiếu DTO, không sửa audit row bất biến."
+          type: object
+          description: "Dữ liệu ngữ cảnh truy vết JSON object không null (audit_logs.metadata NOT NULL, mặc định {}); ví dụ reason, days, suspendedUntil, tagName. DTO loại bỏ PII theo BR-29, không trả bản sao nội dung đã gỡ"
+          additionalProperties: true
+          example:
+            days: 7
+            suspendedUntil: "2026-11-28T10:00:00Z"
+            reason: "Liên tục đăng thông tin y tế sai lệch."
+        createdAt:
+          x-db-kind: derived
+          x-db-source: [audit_logs.created_at]
+          x-db-transform: "Ánh xạ trực tiếp API createdAt từ audit_logs.created_at (UTC)."
+          type: string
+          format: date-time
+          description: "Thời điểm phát sinh sự kiện kiểm toán (ánh xạ từ cột created_at UTC trong bảng audit_logs)"
+          example: "2026-11-21T10:00:00Z"
+
+  # ---------------------------------------------------------------------------
+  # 4. Phản hồi lỗi chuẩn hóa tái sử dụng (Standard Error Responses)
+  # ---------------------------------------------------------------------------
+  responses:
+    BadRequestError:
+      description: "400 Bad Request — Request sai cấu trúc JSON, thiếu tham số bắt buộc hoặc token một lần không hợp lệ"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 400
+            code: "MALFORMED_REQUEST"
+            message: "Yêu cầu không hợp lệ hoặc sai định dạng cú pháp JSON."
+            errors: null
+            details: null
+            timestamp: "2026-11-21T11:00:00Z"
+
+    UnauthorizedError:
+      description: |
+        401 Unauthorized — Chưa xác thực, Access Token thiếu, không hợp lệ, hết hạn hoặc đã bị thu hồi.
+
+        `TOKEN_REVOKED` do **tạm khoá tài khoản giữa phiên** kèm `details.reason = "ACCOUNT_SUSPENDED"` và
+        `details.suspendedUntil` (`null` nếu vô thời hạn). Các lý do thu hồi khác (đăng xuất, đổi mật khẩu, xoá
+        tài khoản, hết hiệu lực theo `token_valid_after`) giữ `details = null`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            unauthenticated:
+              value:
+                status: 401
+                code: "UNAUTHENTICATED"
+                message: "Bạn chưa đăng nhập hoặc phiên làm việc đã hết hạn. Vui lòng đăng nhập lại."
+                errors: null
+                details: null
+                timestamp: "2026-11-21T11:00:00Z"
+            tokenRevokedBySuspension:
+              summary: "Tài khoản bị tạm khoá khi đang đăng nhập"
+              value:
+                status: 401
+                code: "TOKEN_REVOKED"
+                message: "Phiên đăng nhập đã bị thu hồi. Vui lòng đăng nhập lại."
+                errors: null
+                details:
+                  reason: "ACCOUNT_SUSPENDED"
+                  suspendedUntil: "2027-01-01T00:00:00Z"
+                timestamp: "2026-11-21T11:00:00Z"
+
+    ForbiddenError:
+      description: "403 Forbidden — Không đủ quyền truy cập (sai vai trò RBAC, không phải chủ sở hữu tài nguyên hoặc tài khoản bị khóa)"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 403
+            code: "ROLE_NOT_ALLOWED"
+            message: "Tài khoản của bạn không có quyền thực hiện thao tác này."
+            errors: null
+            details: null
+            timestamp: "2026-11-21T11:00:00Z"
+
+    NotFoundError:
+      description: "404 Not Found — Tài nguyên không tồn tại, đã bị xóa mềm hoặc không có quyền xem thông báo"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 404
+            code: "NOT_FOUND"
+            message: "Không tìm thấy nội dung yêu cầu hoặc nội dung đã bị gỡ bỏ."
+            errors: null
+            details: null
+            timestamp: "2026-11-21T11:00:00Z"
+
+    ConflictError:
+      description: "409 Conflict — Xung đột trạng thái nghiệp vụ hoặc trùng lặp dữ liệu duy nhất (EMAIL_ALREADY_EXISTS, USERNAME_ALREADY_EXISTS theo SRS 3.1.4.4)"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            EMAIL_ALREADY_EXISTS:
+              value:
+                status: 409
+                code: "EMAIL_ALREADY_EXISTS"
+                message: "Email đã được sử dụng. Vui lòng chọn địa chỉ email khác."
+                errors: null
+                details: null
+                timestamp: "2026-11-21T10:00:00Z"
+            USERNAME_ALREADY_EXISTS:
+              value:
+                status: 409
+                code: "USERNAME_ALREADY_EXISTS"
+                message: "Username đã được sử dụng. Vui lòng chọn username khác."
+                errors: null
+                details: null
+                timestamp: "2026-11-21T10:00:00Z"
+
+    ValidationError:
+      description: "422 Unprocessable Entity — Dữ liệu nghiệp vụ không hợp lệ, vi phạm ràng buộc độ dài, định dạng hoặc chính sách"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 422
+            code: "VALIDATION_FAILED"
+            message: "Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu."
+            errors:
+              - field: "title"
+                code: "MAX_LENGTH_EXCEEDED"
+                message: "Tiêu đề không được vượt quá 300 ký tự."
+              - field: "imageIds"
+                code: "TOO_MANY_ITEMS"
+                message: "Mỗi câu hỏi chỉ đính kèm tối đa 5 ảnh."
+            details: null
+            timestamp: "2026-11-21T11:00:00Z"
+
+    AccountLockedError:
+      description: "423 Locked — Tài khoản bị tạm khóa đăng nhập 15 phút sau 5 lần nhập sai liên tiếp (ACCOUNT_LOCKED, NFR-04.3 & SRS 3.1.4.4)"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            ACCOUNT_LOCKED:
+              value:
+                status: 423
+                code: "ACCOUNT_LOCKED"
+                message: "Tạm thời không thể đăng nhập. Vui lòng thử lại sau 15 phút."
+                errors: null
+                details:
+                  lockExpiresAt: "2026-11-21T10:15:00Z"
+                timestamp: "2026-11-21T10:00:00Z"
+
+    TooManyRequestsError:
+      description: "429 Too Many Requests — Vượt quá giới hạn tần suất yêu cầu (Rate Limit)"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 429
+            code: "TOO_MANY_REQUESTS"
+            message: "Bạn đã gửi yêu cầu quá thường xuyên. Vui lòng chờ 60 giây trước khi thử lại."
+            errors: null
+            details:
+              retryAfterSeconds: 60
+            timestamp: "2026-11-21T11:00:00Z"
+
+    InternalServerError:
+      description: "500 Internal Server Error — Lỗi máy chủ nội bộ không mong muốn"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 500
+            code: "INTERNAL_ERROR"
+            message: "Đã xảy ra lỗi nội bộ trên hệ thống. Đội ngũ kỹ thuật đã được thông báo để xử lý."
+            errors: null
+            details: null
+            timestamp: "2026-11-21T11:00:00Z"

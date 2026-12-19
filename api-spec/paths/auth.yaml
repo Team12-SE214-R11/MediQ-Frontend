@@ -1,0 +1,2845 @@
+# =============================================================================
+# MediQ — AUTH OpenAPI 3.1
+# Nguồn: SRS 3.1.3.2, 3.1.4.2, 3.1.4.4; REQ-AUTH-001..012;
+# UC-AUTH và SD-AUTH-01..06. Đặc tả 17 operation theo SRS hiện hành.
+# x-schemas là JSON Schema nội bộ của path fragment, không phải endpoint.
+# Các token/secret/credential trong examples đều là dữ liệu mẫu, không có hiệu lực.
+# =============================================================================
+
+/auth/register:
+  post:
+    summary: Đăng ký tài khoản NORMAL_USER và gửi email xác minh
+    description: Guest đăng ký; server trim chuỗi, chuẩn hoá email/username về chữ thường, kiểm tra tính duy nhất
+      trên các Account chưa DELETED kể cả khi đăng ký đồng thời. Account mới ACTIVE, role NORMAL_USER, emailVerified=false.
+      Token email 24 giờ chỉ gửi qua email; không cấp Access Token/Refresh Token. Không nhận role/status/emailVerified
+      từ client. Username và displayName dùng tập ký tự đã chốt tại UC-AUTH-001 và SD-AUTH-01 (dấu _ trong SRS có
+      lỗi định dạng Markdown).
+    operationId: registerAccount
+    tags:
+    - Auth
+    x-api-id: API-AUTH-01
+    x-req: REQ-AUTH-001
+    x-uc: UC-AUTH-001
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              email:
+                $ref: '#/x-schemas/Email'
+              username:
+                type: string
+                minLength: 3
+                maxLength: 50
+                pattern: ^[A-Za-z0-9._-]{3,50}$
+                description: Duy nhất không phân biệt hoa thường; bất biến sau đăng ký.
+                x-db-source:
+                - accounts.username
+                x-db-kind: input
+                x-db-transform: trim + lowercase trước kiểm tra unique; DDL lưu chữ thường
+              displayName:
+                type: string
+                minLength: 3
+                maxLength: 100
+                description: Server kiểm tra từng ký tự chỉ gồm chữ cái Unicode, chữ số 0-9, dấu cách, _, - và .;
+                  không rỗng sau trim. Không dùng regex Unicode phụ thuộc thư viện trong hợp đồng JSON Schema.
+                x-db-source:
+                - accounts.display_name
+                x-db-kind: input
+                x-db-transform: trim trước kiểm tra 3..100 ký tự
+              password:
+                $ref: '#/x-schemas/NewPassword'
+            required:
+            - email
+            - username
+            - displayName
+            - password
+          examples:
+            register:
+              value:
+                email: duy@example.com
+                username: duy_nguyen
+                displayName: Nguyễn Duy
+                password: MediQ2026!
+    responses:
+      '201':
+        description: Account được tạo; email xác minh được đưa vào luồng gửi.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                  x-db-source:
+                  - accounts.id
+                role:
+                  type: string
+                  const: NORMAL_USER
+                  x-db-source:
+                  - accounts.role
+                status:
+                  type: string
+                  const: ACTIVE
+                  x-db-source:
+                  - accounts.status
+                emailVerified:
+                  type: boolean
+                  const: false
+                  x-db-source:
+                  - accounts.email_verified
+                message:
+                  type: string
+              required:
+              - id
+              - role
+              - status
+              - emailVerified
+              - message
+            examples:
+              registered:
+                value:
+                  id: bbf74865-bef1-4a6e-b366-7f67fd333a21
+                  role: NORMAL_USER
+                  status: ACTIVE
+                  emailVerified: false
+                  message: Đăng ký thành công. Vui lòng kiểm tra email để xác minh tài khoản.
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '409':
+        $ref: ../components/common.yaml#/components/responses/ConflictError
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: password
+                    code: PASSWORD_POLICY_VIOLATION
+                    message: Mật khẩu phải có 8–64 ký tự, chữ thường, chữ hoa, chữ số và ký tự đặc biệt hợp lệ.
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/verify-email:
+  post:
+    summary: Xác minh email bằng token dùng một lần
+    description: Token có hiệu lực 24 giờ. Thành công đặt emailVerified=true và tiêu thụ token nguyên tử; không
+      tự đăng nhập. Token đã dùng/không tồn tại/không khớp trả VERIFICATION_TOKEN_INVALID; quá hạn trả VERIFICATION_TOKEN_EXPIRED.
+      Account đã xác minh trả EMAIL_ALREADY_VERIFIED; Account SUSPENDED trả ACCOUNT_SUSPENDED.
+    operationId: verifyEmail
+    tags:
+    - Auth
+    x-api-id: API-AUTH-02
+    x-req: REQ-AUTH-002
+    x-uc: UC-AUTH-002.1
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              token:
+                $ref: '#/x-schemas/OneTimeToken'
+            required:
+            - token
+          examples:
+            verify:
+              value:
+                token: c29tZS1yYW5kb20tMzItYnl0ZS1jaGFsbGVuZ2UtMDA
+    responses:
+      '200':
+        description: Email đã được xác minh.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/MessageResponse'
+            examples:
+              verified:
+                value:
+                  message: Email đã được xác minh. Bạn có thể đăng nhập.
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST; VERIFICATION_TOKEN_INVALID; VERIFICATION_TOKEN_EXPIRED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              VERIFICATION_TOKEN_INVALID:
+                value:
+                  status: 400
+                  code: VERIFICATION_TOKEN_INVALID
+                  message: Liên kết xác minh không hợp lệ. Vui lòng yêu cầu gửi lại email.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              VERIFICATION_TOKEN_EXPIRED:
+                value:
+                  status: 400
+                  code: VERIFICATION_TOKEN_EXPIRED
+                  message: Liên kết xác minh đã hết hạn 24 giờ. Vui lòng yêu cầu gửi lại email.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: ACCOUNT_SUSPENDED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ACCOUNT_SUSPENDED:
+                value:
+                  status: 403
+                  code: ACCOUNT_SUSPENDED
+                  message: Tài khoản đang bị tạm khoá. Vui lòng thử lại sau thời hạn khoá.
+                  details:
+                    suspendedUntil: '2026-11-22T10:00:00Z'
+                  timestamp: '2026-11-21T10:00:00Z'
+      '409':
+        description: EMAIL_ALREADY_VERIFIED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              EMAIL_ALREADY_VERIFIED:
+                value:
+                  status: 409
+                  code: EMAIL_ALREADY_VERIFIED
+                  message: Email đã được xác minh. Bạn có thể đăng nhập.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: token
+                    code: REQUIRED
+                    message: Trường này là bắt buộc.
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/resend-verification:
+  post:
+    summary: Gửi lại email xác minh
+    description: Chỉ gửi cho Account ACTIVE chưa xác minh. Mỗi lần tạo token mới 24 giờ vô hiệu hoá mọi token xác
+      minh cũ. Hai lần gửi cách nhau ít nhất 60 giây, tối đa 5 lần/Account/giờ. Email không tồn tại nhận cùng HTTP
+      200 và cùng thông điệp, không gửi email. Account đã xác minh trả 409; SUSPENDED trả 403.
+    operationId: resendVerificationEmail
+    tags:
+    - Auth
+    x-api-id: API-AUTH-03
+    x-req: REQ-AUTH-002
+    x-uc: UC-AUTH-002.2
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              email:
+                $ref: '#/x-schemas/Email'
+            required:
+            - email
+          examples:
+            resend:
+              value:
+                email: duy@example.com
+    responses:
+      '200':
+        description: Phản hồi chung cho yêu cầu hợp lệ; không khẳng định email tồn tại.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/MessageResponse'
+            examples:
+              accepted:
+                value:
+                  message: Nếu tài khoản đủ điều kiện, email xác minh mới đã được gửi. Vui lòng kiểm tra hộp thư.
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: ACCOUNT_SUSPENDED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ACCOUNT_SUSPENDED:
+                value:
+                  status: 403
+                  code: ACCOUNT_SUSPENDED
+                  message: Tài khoản đang bị tạm khoá. Vui lòng thử lại sau thời hạn khoá.
+                  details:
+                    suspendedUntil: '2026-11-22T10:00:00Z'
+                  timestamp: '2026-11-21T10:00:00Z'
+      '409':
+        description: EMAIL_ALREADY_VERIFIED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              EMAIL_ALREADY_VERIFIED:
+                value:
+                  status: 409
+                  code: EMAIL_ALREADY_VERIFIED
+                  message: Email đã được xác minh. Bạn có thể đăng nhập.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        description: TOO_MANY_REQUESTS (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              TOO_MANY_REQUESTS:
+                value:
+                  status: 429
+                  code: TOO_MANY_REQUESTS
+                  message: Bạn gửi lại email quá nhanh hoặc quá 5 lần trong 1 giờ. Vui lòng thử lại sau.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+        headers:
+          Retry-After:
+            description: Số giây đến khi có thể gửi lại, xét cả cửa sổ 60 giây và hạn mức 5 lần/giờ.
+            schema:
+              type: integer
+              minimum: 1
+            example: 60
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: email
+                    code: REQUIRED
+                    message: Trường này là bắt buộc.
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/login:
+  post:
+    summary: Đăng nhập bằng email và mật khẩu
+    description: 'Chỉ đăng nhập bằng email. Email không tồn tại/DELETED hoặc sai mật khẩu đều trả INVALID_CREDENTIALS
+      chung. Sau 5 lần sai liên tiếp, tạm từ chối đăng nhập 15 phút bằng 423 kể cả mật khẩu đúng; không đổi Account
+      sang SUSPENDED. Chỉ kiểm tra EMAIL_NOT_VERIFIED/ACCOUNT_SUSPENDED sau khi mật khẩu khớp. Nếu 2FA bật: HTTP
+      200 chỉ trả challengeToken 5 phút, không cấp Access Token hay Set-Cookie; client gọi API-AUTH-10. Chỉ phiên
+      hoàn chỉnh mới reset bộ đếm thất bại và cấp token. Account ADMIN luôn có 2FA bật nên đăng nhập của Admin luôn trả challengeToken, không bao giờ cấp token trực tiếp sau bước mật khẩu. Tham chiếu SD-AUTH-02, SD-AUTH-03.'
+    operationId: loginPassword
+    tags:
+    - Auth
+    x-api-id: API-AUTH-04
+    x-req: REQ-AUTH-003
+    x-uc: UC-AUTH-003
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              email:
+                $ref: '#/x-schemas/Email'
+              password:
+                $ref: '#/x-schemas/CurrentPassword'
+            required:
+            - email
+            - password
+          examples:
+            login:
+              value:
+                email: duy@example.com
+                password: MediQ2026!
+    responses:
+      '200':
+        description: Phiên hoàn chỉnh hoặc phiên chờ TOTP; hai dạng body loại trừ nhau.
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/x-schemas/SessionResponse'
+              - $ref: '#/x-schemas/PendingTwoFactorResponse'
+            examples:
+              authenticated:
+                value: &id002
+                  accessToken: eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJiYmY3NDg2NS1iZWYxLTRhNmUtYjM2Ni03ZjY3ZmQzMzNhMjEifQ.c2FtcGxlLXNpZ25hdHVyZQ
+                  tokenType: Bearer
+                  expiresIn: 900
+                  role: NORMAL_USER
+              requiresTotp:
+                value:
+                  requiresTwoFactor: true
+                  challengeToken: opaque-one-time-two-factor-challenge
+                  expiresIn: 300
+        headers:
+          Set-Cookie:
+            description: Chỉ có khi phiên đăng nhập đã hoàn tất. Refresh Token tuyệt đối không xuất hiện trong body.
+              HTTPS bắt buộc trong môi trường triển khai.
+            schema:
+              type: string
+            example: refreshToken=<server-issued-jwt>; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=604800
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: INVALID_CREDENTIALS (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              INVALID_CREDENTIALS:
+                value:
+                  status: 401
+                  code: INVALID_CREDENTIALS
+                  message: Thông tin đăng nhập không đúng. Vui lòng thử lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: EMAIL_NOT_VERIFIED; ACCOUNT_SUSPENDED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              EMAIL_NOT_VERIFIED:
+                value:
+                  status: 403
+                  code: EMAIL_NOT_VERIFIED
+                  message: Bạn cần xác minh email trước khi đăng nhập.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              ACCOUNT_SUSPENDED:
+                value:
+                  status: 403
+                  code: ACCOUNT_SUSPENDED
+                  message: Tài khoản đang bị tạm khoá. Vui lòng thử lại sau thời hạn khoá.
+                  details:
+                    suspendedUntil: '2026-11-22T10:00:00Z'
+                  timestamp: '2026-11-21T10:00:00Z'
+      '423':
+        $ref: ../components/common.yaml#/components/responses/AccountLockedError
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: email
+                    code: REQUIRED
+                    message: Trường này là bắt buộc.
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/logout:
+  post:
+    summary: Đăng xuất phiên hiện tại
+    description: Yêu cầu không có body; phải có đồng thời Access Token hợp lệ và cookie refreshToken của cùng Account.
+      Thiếu cookie trả UNAUTHENTICATED; token khác Account trả TOKEN_INVALID. Kiểm tra Origin/Referer trước khi
+      thay đổi phiên. Chỉ thu hồi Refresh Token phiên hiện tại; Access Token còn hiệu lực tự hết hạn tối đa 15 phút.
+      Trình duyệt xoá Access Token trong bộ nhớ kể cả khi server trả lỗi xác thực. Không có chức năng liệt kê/đăng
+      xuất từ xa từng thiết bị.
+    operationId: logout
+    tags:
+    - Auth
+    x-api-id: API-AUTH-05
+    x-req: REQ-AUTH-004
+    x-uc: UC-AUTH-004
+    security: &id005
+    - bearerAuth: []
+      cookieAuth: []
+    x-roles: &id001
+    - NORMAL_USER
+    - VERIFIED_DOCTOR
+    - ADMIN
+    parameters:
+    - name: Origin
+      in: header
+      required: false
+      description: Origin của frontend MediQ được cấu hình theo môi trường. Bắt buộc có Origin hợp lệ hoặc Referer
+        hợp lệ; nếu cả hai thiếu, Origin=null hay không khớp thì từ chối 403 FORBIDDEN trước khi thay đổi phiên.
+      schema:
+        type: string
+        format: uri
+      example: https://mediq.health
+    - name: Referer
+      in: header
+      required: false
+      description: Dùng origin trích từ URL Referer khi Origin vắng mặt. Không dùng thay cho Origin khi Origin đã
+        có nhưng sai.
+      schema:
+        type: string
+        format: uri
+      example: https://mediq.health/settings/security
+    responses:
+      '204':
+        description: Đăng xuất thành công; không có body. Client xoá Access Token và về màn hình đăng nhập.
+        headers:
+          Set-Cookie:
+            description: Xoá đúng cookie refreshToken trên cùng Path và các thuộc tính bảo mật như khi phát hành.
+            schema:
+              type: string
+            example: refreshToken=; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=0
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '401':
+        description: UNAUTHENTICATED; TOKEN_INVALID; TOKEN_EXPIRED; TOKEN_REVOKED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Bạn chưa đăng nhập. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Thông tin phiên không hợp lệ. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: FORBIDDEN, Origin/Referer thiếu hoặc không hợp lệ (SRS 3.1.4.4, Mã lỗi chung).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              FORBIDDEN:
+                value:
+                  status: 403
+                  code: FORBIDDEN
+                  message: Yêu cầu không được phép.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/refresh:
+  post:
+    summary: Xoay vòng Refresh Token và cấp Access Token mới
+    description: 'Yêu cầu không có body, không cần Access Token. Cookie refreshToken 7 ngày và Origin/Referer hợp
+      lệ bắt buộc. Trong cùng giao dịch nguyên tử, cấp Access Token 15 phút, Refresh Token 7 ngày mới và thu hồi
+      token cũ. Token mới giữ nguyên refresh_tokens.family_id của token cũ; mỗi lần đăng nhập mới tạo family_id
+      riêng. Token cũ chỉ dùng một lần: phát hiện gửi lại token đã xoay vòng sẽ thu hồi toàn bộ Refresh Token có
+      cùng family_id của phiên đó và trả TOKEN_REVOKED, không thu hồi các phiên độc lập khác. Account SUSPENDED/DELETED
+      luôn TOKEN_REVOKED; không cấp token. Với SUSPENDED, TOKEN_REVOKED kèm details.reason=ACCOUNT_SUSPENDED và
+      details.suspendedUntil (null nếu vô thời hạn); DELETED và các lý do khác giữ details=null. CSRF thất bại trả 403 và không thu hồi/xoay vòng phiên. Client chỉ thử
+      refresh và gửi lại request gốc tối đa một lần; thất bại thì xoá token, đăng nhập lại. Tham chiếu SD-AUTH-05.'
+    operationId: refreshAccessToken
+    tags:
+    - Auth
+    x-api-id: API-AUTH-06
+    x-req: REQ-AUTH-005
+    x-uc: UC-AUTH-005
+    security:
+    - cookieAuth: []
+    x-roles: *id001
+    parameters:
+    - name: Origin
+      in: header
+      required: false
+      description: Origin của frontend MediQ được cấu hình theo môi trường. Bắt buộc có Origin hợp lệ hoặc Referer
+        hợp lệ; nếu cả hai thiếu, Origin=null hay không khớp thì từ chối 403 FORBIDDEN trước khi thay đổi phiên.
+      schema:
+        type: string
+        format: uri
+      example: https://mediq.health
+    - name: Referer
+      in: header
+      required: false
+      description: Dùng origin trích từ URL Referer khi Origin vắng mặt. Không dùng thay cho Origin khi Origin đã
+        có nhưng sai.
+      schema:
+        type: string
+        format: uri
+      example: https://mediq.health/settings/security
+    responses:
+      '200':
+        description: Access Token mới; Refresh Token mới chỉ qua cookie HttpOnly.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/SessionResponse'
+            examples:
+              rotated:
+                value: *id002
+        headers:
+          Set-Cookie:
+            description: Chỉ có khi phiên đăng nhập đã hoàn tất. Refresh Token tuyệt đối không xuất hiện trong body.
+              HTTPS bắt buộc trong môi trường triển khai.
+            schema:
+              type: string
+            example: refreshToken=<server-issued-jwt>; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=604800
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '401':
+        description: UNAUTHENTICATED; TOKEN_INVALID; TOKEN_EXPIRED; TOKEN_REVOKED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Bạn chưa đăng nhập. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Thông tin phiên không hợp lệ. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: FORBIDDEN, Origin/Referer thiếu hoặc không hợp lệ (SRS 3.1.4.4, Mã lỗi chung).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              FORBIDDEN:
+                value:
+                  status: 403
+                  code: FORBIDDEN
+                  message: Yêu cầu không được phép.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/forgot-password:
+  post:
+    summary: Yêu cầu liên kết đặt lại mật khẩu
+    description: Trả cùng HTTP 200 và thông điệp cho mọi email đúng định dạng. Chỉ Account tồn tại, ACTIVE, đã xác
+      minh email mới nhận token đặt lại mật khẩu dùng một lần, 10 phút. Email không tồn tại, DELETED, SUSPENDED
+      hoặc chưa xác minh không nhận email; phản hồi không làm lộ khác biệt. Không phát token trong response.
+    operationId: forgotPassword
+    tags:
+    - Auth
+    x-api-id: API-AUTH-07
+    x-req: REQ-AUTH-006
+    x-uc: UC-AUTH-006
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              email:
+                $ref: '#/x-schemas/Email'
+            required:
+            - email
+          examples:
+            requestReset:
+              value:
+                email: duy@example.com
+    responses:
+      '200':
+        description: Yêu cầu được xử lý với thông điệp chung.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/MessageResponse'
+            examples:
+              accepted:
+                value:
+                  message: Nếu email đã đăng ký và đủ điều kiện, liên kết đặt lại mật khẩu đã được gửi. Vui lòng
+                    kiểm tra hộp thư.
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: email
+                    code: REQUIRED
+                    message: Trường này là bắt buộc.
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/reset-password:
+  post:
+    summary: Đặt lại mật khẩu qua token email
+    description: Token chỉ dùng một lần trong 10 phút. Thành công cập nhật password hash, tiêu thụ token, thu hồi
+      mọi Refresh Token, reset bộ đếm sai mật khẩu và gỡ khoá đăng nhập tạm thời trong một giao dịch. Không tự đăng
+      nhập; Access Token cũ tự hết hạn theo SRS. Dữ liệu mật khẩu không hợp lệ không tiêu thụ token. Account phải
+      tiếp tục ACTIVE và đã xác minh tại thời điểm xử lý; không cho Account SUSPENDED đặt lại mật khẩu.
+    operationId: resetPassword
+    tags:
+    - Auth
+    x-api-id: API-AUTH-08
+    x-req: REQ-AUTH-006
+    x-uc: UC-AUTH-006
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              token:
+                $ref: '#/x-schemas/OneTimeToken'
+              newPassword:
+                $ref: '#/x-schemas/NewPassword'
+            required:
+            - token
+            - newPassword
+          examples:
+            reset:
+              value:
+                token: c29tZS1yYW5kb20tMzItYnl0ZS1jaGFsbGVuZ2UtMDA
+                newPassword: MediQ2026!New
+    responses:
+      '200':
+        description: Mật khẩu đã được đặt lại; người dùng đăng nhập lại.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/MessageResponse'
+            examples:
+              reset:
+                value:
+                  message: Đã đặt lại mật khẩu. Vui lòng đăng nhập bằng mật khẩu mới.
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST; RESET_TOKEN_INVALID; RESET_TOKEN_EXPIRED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              RESET_TOKEN_INVALID:
+                value:
+                  status: 400
+                  code: RESET_TOKEN_INVALID
+                  message: Liên kết đặt lại mật khẩu không hợp lệ hoặc đã dùng. Vui lòng yêu cầu liên kết mới.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              RESET_TOKEN_EXPIRED:
+                value:
+                  status: 400
+                  code: RESET_TOKEN_EXPIRED
+                  message: Liên kết đặt lại mật khẩu đã hết hạn 10 phút. Vui lòng yêu cầu liên kết mới.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: newPassword
+                    code: PASSWORD_POLICY_VIOLATION
+                    message: Mật khẩu phải đáp ứng chính sách 8–64 ký tự và đủ bốn nhóm ký tự.
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/2fa:
+  put:
+    summary: Khởi tạo, bật hoặc tắt 2FA TOTP
+    description: 'Bắt buộc triển khai (2FA). Account ADMIN bắt buộc dùng 2FA: Admin chỉ được SETUP/ENABLE, action DISABLE của Admin bị từ chối 403 ROLE_NOT_ALLOWED và không đổi trạng thái 2FA. Cùng endpoint dùng action SETUP (sinh secret tạm, chưa bật), ENABLE (xác nhận secret
+      tạm bằng mật khẩu và TOTP), DISABLE (xác nhận mật khẩu và TOTP hiện hành). SETUP không được thay secret đang
+      hoạt động hoặc đổi trạng thái 2FA; chỉ trả secret Base32 và otpauthUri qua phiên HTTPS đã xác thực, response
+      Cache-Control: no-store. ENABLE/DISABLE phải xác minh currentPassword và totpCode 6 chữ số, SHA-1, 30 giây,
+      lệch ±1 chu kỳ. Không có recovery codes. Thiết lập chỉ áp dụng cho Account của người gọi; không ghi audit
+      log hay Notification.'
+    operationId: setup2FA
+    tags:
+    - Auth
+    x-api-id: API-AUTH-09
+    x-req: REQ-AUTH-007
+    x-uc: UC-AUTH-007.1
+    security: &id003
+    - bearerAuth: []
+    x-roles: *id001
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            oneOf:
+            - type: object
+              additionalProperties: false
+              properties:
+                action:
+                  type: string
+                  const: SETUP
+              required:
+              - action
+            - type: object
+              additionalProperties: false
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - ENABLE
+                  - DISABLE
+                currentPassword:
+                  $ref: '#/x-schemas/CurrentPassword'
+                totpCode:
+                  $ref: '#/x-schemas/TotpCode'
+              required:
+              - action
+              - currentPassword
+              - totpCode
+          examples:
+            setup:
+              value:
+                action: SETUP
+            enable:
+              value:
+                action: ENABLE
+                currentPassword: MediQ2026!
+                totpCode: '012345'
+            disable:
+              value:
+                action: DISABLE
+                currentPassword: MediQ2026!
+                totpCode: '654321'
+    responses:
+      '200':
+        description: SETUP khi chưa bật trả secret tạm; đã bật thì chỉ trả trạng thái, không lộ secret đang hoạt
+          động. ENABLE/DISABLE trả trạng thái sau thao tác.
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+                additionalProperties: false
+                properties:
+                  action:
+                    type: string
+                    const: SETUP
+                  twoFactorEnabled:
+                    type: boolean
+                    const: false
+                  secret:
+                    type: string
+                    pattern: ^[A-Z2-7]+$
+                    description: Secret Base32 tạm; chỉ trả ở bước SETUP chưa bật 2FA.
+                  otpauthUri:
+                    type: string
+                    format: uri
+                required:
+                - action
+                - twoFactorEnabled
+                - secret
+                - otpauthUri
+              - oneOf:
+                - type: object
+                  additionalProperties: false
+                  properties:
+                    action:
+                      type: string
+                      const: ENABLE
+                    twoFactorEnabled:
+                      type: boolean
+                      const: true
+                    message:
+                      type: string
+                  required:
+                  - action
+                  - twoFactorEnabled
+                  - message
+                - type: object
+                  additionalProperties: false
+                  properties:
+                    action:
+                      type: string
+                      const: DISABLE
+                    twoFactorEnabled:
+                      type: boolean
+                      const: false
+                    message:
+                      type: string
+                  required:
+                  - action
+                  - twoFactorEnabled
+                  - message
+                - type: object
+                  additionalProperties: false
+                  properties:
+                    action:
+                      type: string
+                      const: SETUP
+                    twoFactorEnabled:
+                      type: boolean
+                      const: true
+                    message:
+                      type: string
+                  required:
+                  - action
+                  - twoFactorEnabled
+                  - message
+            examples:
+              setup:
+                value:
+                  action: SETUP
+                  twoFactorEnabled: false
+                  secret: JBSWY3DPEHPK3PXP
+                  otpauthUri: otpauth://totp/MediQ:duy_nguyen?secret=JBSWY3DPEHPK3PXP&issuer=MediQ&algorithm=SHA1&digits=6&period=30
+              alreadyEnabled:
+                value:
+                  action: SETUP
+                  twoFactorEnabled: true
+                  message: Xác thực hai yếu tố đã bật.
+              enabled:
+                value:
+                  action: ENABLE
+                  twoFactorEnabled: true
+                  message: Đã bật xác thực hai yếu tố.
+              disabled:
+                value:
+                  action: DISABLE
+                  twoFactorEnabled: false
+                  message: Đã tắt xác thực hai yếu tố.
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: UNAUTHENTICATED; TOKEN_INVALID; TOKEN_EXPIRED; TOKEN_REVOKED; INVALID_CREDENTIALS; TOTP_INVALID
+          (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Bạn chưa đăng nhập. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Thông tin phiên không hợp lệ. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              INVALID_CREDENTIALS:
+                value:
+                  status: 401
+                  code: INVALID_CREDENTIALS
+                  message: Thông tin đăng nhập không đúng. Vui lòng thử lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOTP_INVALID:
+                value:
+                  status: 401
+                  code: TOTP_INVALID
+                  message: Mã xác thực không đúng hoặc đã hết hiệu lực. Vui lòng lấy mã mới.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: totpCode
+                    code: INVALID_FORMAT
+                    message: Mã TOTP phải gồm đúng 6 chữ số.
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/2fa/verify:
+  post:
+    summary: Hoàn tất đăng nhập bằng TOTP
+    description: Bắt buộc triển khai (2FA); Account ADMIN luôn phải qua bước này. challengeToken do API-AUTH-04 cấp sau khi đúng mật khẩu; dùng một lần, có hiệu lực 5
+      phút. Server kiểm tra Account còn ACTIVE, đã xác minh email và TOTP SHA-1, chu kỳ 30 giây, lệch ±1 chu kỳ.
+      Sau 5 lần TOTP sai liên tiếp, huỷ challenge, bắt đăng nhập lại và tính lần huỷ vào bộ đếm đăng nhập thất bại
+      của Account. Thành công tiêu thụ challenge, reset bộ đếm và cấp phiên hoàn chỉnh. Token challenge không được
+      dùng như Bearer token. Tham chiếu SD-AUTH-03.
+    operationId: verify2FALogin
+    tags:
+    - Auth
+    x-api-id: API-AUTH-10
+    x-req: REQ-AUTH-007
+    x-uc: UC-AUTH-007.2
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              challengeToken:
+                type: string
+                minLength: 1
+                writeOnly: true
+              totpCode:
+                $ref: '#/x-schemas/TotpCode'
+            required:
+            - challengeToken
+            - totpCode
+          examples:
+            verifyTotp:
+              value:
+                challengeToken: opaque-one-time-two-factor-challenge
+                totpCode: '012345'
+    responses:
+      '200':
+        description: Đăng nhập hoàn tất, cấp Access Token và cookie refreshToken.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/SessionResponse'
+            examples:
+              authenticated:
+                value: *id002
+        headers:
+          Set-Cookie:
+            description: Chỉ có khi phiên đăng nhập đã hoàn tất. Refresh Token tuyệt đối không xuất hiện trong body.
+              HTTPS bắt buộc trong môi trường triển khai.
+            schema:
+              type: string
+            example: refreshToken=<server-issued-jwt>; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=604800
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: TOTP_INVALID; CHALLENGE_EXPIRED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              TOTP_INVALID:
+                value:
+                  status: 401
+                  code: TOTP_INVALID
+                  message: Mã xác thực không đúng hoặc đã hết hiệu lực. Vui lòng lấy mã mới.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              CHALLENGE_EXPIRED:
+                value:
+                  status: 401
+                  code: CHALLENGE_EXPIRED
+                  message: Phiên xác thực hai bước không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: ACCOUNT_SUSPENDED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ACCOUNT_SUSPENDED:
+                value:
+                  status: 403
+                  code: ACCOUNT_SUSPENDED
+                  message: Tài khoản đang bị tạm khoá. Vui lòng thử lại sau thời hạn khoá.
+                  details:
+                    suspendedUntil: '2026-11-22T10:00:00Z'
+                  timestamp: '2026-11-21T10:00:00Z'
+      '423':
+        $ref: ../components/common.yaml#/components/responses/AccountLockedError
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: totpCode
+                    code: INVALID_FORMAT
+                    message: Mã TOTP phải gồm đúng 6 chữ số.
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/passkey/login:
+  post:
+    summary: Đăng nhập bằng Passkey (WebAuthn assertion)
+    description: Optional. Lấy challenge LOGIN từ API-AUTH-12 rồi gửi PublicKeyCredential đúng chuẩn W3C. Server
+      kiểm tra challenge được lưu, cùng trình duyệt/ngữ cảnh, chưa dùng, chưa quá 5 phút; kiểm tra clientDataJSON.type/origin/challenge,
+      rpIdHash, user presence/verification, chữ ký và bộ đếm theo WebAuthn. Chỉ cấp token khi Account chưa DELETED,
+      ACTIVE, đã xác minh email và không phải ADMIN (Admin bắt buộc mật khẩu kèm TOTP nên bị từ chối 403
+      ROLE_NOT_ALLOWED sau khi xác minh chữ ký, trước khi cấp token). Không áp dụng khoá mật khẩu 15 phút; Passkey thay thế mật khẩu, không thêm bước
+      TOTP. Credential không tồn tại hoặc chữ ký sai dùng thông điệp PASSKEY_AUTH_FAILED chung. Tham chiếu SD-AUTH-04;
+      payload W3C của SRS thay cho dạng phẳng minh hoạ trong diagram. Credential id/rawId vượt 255 ký tự bị từ chối
+      422 trước khi truy vấn/ghi DDL; giới hạn này xuất phát từ passkeys.credential_id, không phải chuẩn WebAuthn.
+    operationId: loginPasskey
+    tags:
+    - Auth
+    x-api-id: API-AUTH-11
+    x-req: REQ-AUTH-008
+    x-uc: UC-AUTH-008.2
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              challenge:
+                $ref: '#/x-schemas/WebAuthnChallenge'
+              credential:
+                $ref: '#/x-schemas/AssertionCredential'
+            required:
+            - challenge
+            - credential
+          examples:
+            assertion:
+              value:
+                challenge: c29tZS1yYW5kb20tMzItYnl0ZS1jaGFsbGVuZ2UtMDA
+                credential:
+                  id: Y3JlZGVudGlhbC1pZA
+                  rawId: Y3JlZGVudGlhbC1pZA
+                  type: public-key
+                  response:
+                    clientDataJSON: ZXhhbXBsZS1jbGllbnQtZGF0YQ
+                    authenticatorData: ZXhhbXBsZS1hdXRoZW50aWNhdG9yLWRhdGE
+                    signature: ZXhhbXBsZS1zaWduYXR1cmU
+                    userHandle: null
+                  clientExtensionResults: {}
+    responses:
+      '200':
+        description: Xác thực Passkey thành công; tiêu thụ challenge và cập nhật lastUsedAt.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/SessionResponse'
+            examples:
+              authenticated:
+                value: *id002
+        headers:
+          Set-Cookie:
+            description: Chỉ có khi phiên đăng nhập đã hoàn tất. Refresh Token tuyệt đối không xuất hiện trong body.
+              HTTPS bắt buộc trong môi trường triển khai.
+            schema:
+              type: string
+            example: refreshToken=<server-issued-jwt>; HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth; Max-Age=604800
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST; CHALLENGE_INVALID (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              CHALLENGE_INVALID:
+                value:
+                  status: 400
+                  code: CHALLENGE_INVALID
+                  message: Thử thách Passkey không khớp, đã dùng hoặc đã hết hạn. Vui lòng bắt đầu lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: PASSKEY_AUTH_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              PASSKEY_AUTH_FAILED:
+                value:
+                  status: 401
+                  code: PASSKEY_AUTH_FAILED
+                  message: Xác thực Passkey thất bại. Vui lòng thử lại hoặc đăng nhập bằng mật khẩu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: ACCOUNT_SUSPENDED; EMAIL_NOT_VERIFIED; ROLE_NOT_ALLOWED (Admin không đăng nhập bằng Passkey) (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              ACCOUNT_SUSPENDED:
+                value:
+                  status: 403
+                  code: ACCOUNT_SUSPENDED
+                  message: Tài khoản đang bị tạm khoá. Vui lòng thử lại sau thời hạn khoá.
+                  details:
+                    suspendedUntil: '2026-11-22T10:00:00Z'
+                  timestamp: '2026-11-21T10:00:00Z'
+              EMAIL_NOT_VERIFIED:
+                value:
+                  status: 403
+                  code: EMAIL_NOT_VERIFIED
+                  message: Bạn cần xác minh email trước khi đăng nhập.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              ROLE_NOT_ALLOWED:
+                value:
+                  status: 403
+                  code: ROLE_NOT_ALLOWED
+                  message: Tài khoản của bạn không có quyền thực hiện thao tác này.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: credential.response.signature
+                    code: REQUIRED
+                    message: Trường này là bắt buộc.
+              credentialIdTooLong:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-27T10:00:00Z'
+                  errors:
+                  - field: credential.id
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Định danh credential tối đa 255 ký tự theo giới hạn lưu trữ hiện tại; không cắt ngắn
+                      dữ liệu.
+              rawIdTooLong:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-27T10:00:00Z'
+                  errors:
+                  - field: credential.rawId
+                    code: MAX_LENGTH_EXCEEDED
+                    message: rawId tối đa 255 ký tự và phải cùng giá trị với id.
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/passkey/challenge:
+  post:
+    summary: Lấy tuỳ chọn WebAuthn cho đăng nhập hoặc đăng ký
+    description: Optional. purpose LOGIN dành cho Guest, không nhận email và trả options cho discoverable credential.
+      purpose REGISTER yêu cầu Bearer token, Account ACTIVE và không phải ADMIN (Admin không dùng Passkey, bị 403 ROLE_NOT_ALLOWED); server kiểm tra số Passkey <10, trả excludeCredentials
+      của chính Account và gắn challenge vào Account. Challenge ngẫu nhiên mật mã 32 byte, dùng một lần, TTL 300
+      giây và ràng buộc mục đích; không được dùng challenge LOGIN để REGISTER hoặc ngược lại. security biểu diễn
+      endpoint cho phép Guest; yêu cầu xác thực có điều kiện của REGISTER được mô tả tại đây. Các tên miền trong
+      ví dụ là giá trị mẫu, rpId/expectedOrigin thực tế lấy từ cấu hình.
+    operationId: getPasskeyChallenge
+    tags:
+    - Auth
+    x-api-id: API-AUTH-12
+    x-req: REQ-AUTH-008
+    x-uc:
+    - UC-AUTH-008.1
+    - UC-AUTH-008.2
+    security:
+    - {}
+    - bearerAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              purpose:
+                type: string
+                enum:
+                - LOGIN
+                - REGISTER
+            required:
+            - purpose
+          examples:
+            login:
+              value:
+                purpose: LOGIN
+            registration:
+              value:
+                purpose: REGISTER
+    responses:
+      '200':
+        description: Options WebAuthn; TTL challenge là 5 phút kể từ khi phát hành.
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/x-schemas/LoginPasskeyOptions'
+              - $ref: '#/x-schemas/RegisterPasskeyOptions'
+            examples:
+              loginOptions:
+                value:
+                  purpose: LOGIN
+                  publicKey:
+                    challenge: c29tZS1yYW5kb20tMzItYnl0ZS1jaGFsbGVuZ2UtMDA
+                    rpId: mediq.health
+                    timeout: 300000
+                    userVerification: required
+              registrationOptions:
+                value:
+                  purpose: REGISTER
+                  publicKey:
+                    challenge: c29tZS1yYW5kb20tMzItYnl0ZS1jaGFsbGVuZ2UtMDA
+                    rp:
+                      id: mediq.health
+                      name: MediQ
+                    user:
+                      id: u_dIZb7xSm6zZn9n_TM6IQ
+                      name: duy_nguyen
+                      displayName: Nguyễn Duy
+                    pubKeyCredParams:
+                    - type: public-key
+                      alg: -7
+                    - type: public-key
+                      alg: -257
+                    timeout: 300000
+                    excludeCredentials: []
+                    authenticatorSelection:
+                      residentKey: required
+                      userVerification: required
+                    attestation: none
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: 'Chỉ ở purpose REGISTER: thiếu/sai/hết hạn/bị thu hồi Access Token; Account SUSPENDED/DELETED
+          dùng TOKEN_REVOKED.'
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Bạn chưa đăng nhập. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Thông tin phiên không hợp lệ. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '409':
+        description: PASSKEY_LIMIT_REACHED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              PASSKEY_LIMIT_REACHED:
+                value:
+                  status: 409
+                  code: PASSKEY_LIMIT_REACHED
+                  message: Bạn đã có 10 Passkey. Vui lòng xoá một Passkey trước khi đăng ký thêm.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: purpose
+                    code: INVALID_FORMAT
+                    message: purpose phải là LOGIN hoặc REGISTER.
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/passkey/register:
+  post:
+    summary: Đăng ký Passkey mới từ WebAuthn attestation
+    description: Optional. Chỉ nhận challenge REGISTER còn hiệu lực 5 phút, chưa dùng và gắn đúng Account của Bearer
+      token. Server xác minh clientDataJSON và attestationObject, trích xuất public key đã xác minh, kiểm tra giới
+      hạn 10 Passkey lại trong giao dịch để tránh race-condition, lưu Passkey và tiêu thụ challenge. name không
+      bắt buộc; bỏ trường thì đặt tên theo ngày tạo, có gửi phải không rỗng sau trim và tối đa 50 ký tự. Không ghi
+      audit log/Notification. Dữ liệu nhị phân trong ví dụ là mẫu minh hoạ cấu trúc, không phải chứng từ WebAuthn
+      có thể xác minh. Credential id/rawId vượt 255 ký tự bị từ chối 422 trước khi truy vấn/ghi DDL; giới hạn này
+      xuất phát từ passkeys.credential_id, không phải chuẩn WebAuthn. Credential đã tồn tại theo uq_passkeys_credential_id
+      được xử lý như chứng từ đăng ký không hợp lệ (400 PASSKEY_REGISTRATION_FAILED), không trả lỗi SQL nội bộ.
+    operationId: registerPasskey
+    tags:
+    - Auth
+    x-api-id: API-AUTH-13
+    x-req: REQ-AUTH-008
+    x-uc: UC-AUTH-008.1
+    security: *id003
+    x-roles:
+    - NORMAL_USER
+    - VERIFIED_DOCTOR
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              challenge:
+                $ref: '#/x-schemas/WebAuthnChallenge'
+              credential:
+                $ref: '#/x-schemas/AttestationCredential'
+              name:
+                type: string
+                minLength: 1
+                maxLength: 50
+                x-db-source:
+                - passkeys.name
+                x-db-kind: input
+                x-db-transform: trim; bỏ trường thì Service sinh tên theo ngày tạo
+            required:
+            - challenge
+            - credential
+          examples:
+            registerPasskey:
+              value:
+                challenge: c29tZS1yYW5kb20tMzItYnl0ZS1jaGFsbGVuZ2UtMDA
+                credential:
+                  id: Y3JlZGVudGlhbC1pZA
+                  rawId: Y3JlZGVudGlhbC1pZA
+                  type: public-key
+                  response:
+                    clientDataJSON: ZXhhbXBsZS1jbGllbnQtZGF0YQ
+                    attestationObject: ZXhhbXBsZS1hdHRlc3RhdGlvbg
+                    transports:
+                    - internal
+                  clientExtensionResults: {}
+                name: Laptop cá nhân
+    responses:
+      '201':
+        description: Passkey được đăng ký, không trả raw credential hay public key.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/PasskeySummary'
+            examples:
+              registered:
+                value: &id004
+                  id: 8bcf0b25-d17c-4e5d-ac3d-8bdc9d181b67
+                  name: Laptop cá nhân
+                  createdAt: '2026-11-21T10:00:00Z'
+                  lastUsedAt: null
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST; CHALLENGE_INVALID; PASSKEY_REGISTRATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              CHALLENGE_INVALID:
+                value:
+                  status: 400
+                  code: CHALLENGE_INVALID
+                  message: Thử thách Passkey không khớp, đã dùng hoặc đã hết hạn. Vui lòng bắt đầu lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              PASSKEY_REGISTRATION_FAILED:
+                value:
+                  status: 400
+                  code: PASSKEY_REGISTRATION_FAILED
+                  message: Không thể xác minh dữ liệu đăng ký Passkey. Vui lòng bắt đầu lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: UNAUTHENTICATED; TOKEN_INVALID; TOKEN_EXPIRED; TOKEN_REVOKED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Bạn chưa đăng nhập. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Thông tin phiên không hợp lệ. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '409':
+        description: PASSKEY_LIMIT_REACHED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              PASSKEY_LIMIT_REACHED:
+                value:
+                  status: 409
+                  code: PASSKEY_LIMIT_REACHED
+                  message: Bạn đã có 10 Passkey. Vui lòng xoá một Passkey trước khi đăng ký thêm.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: name
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Tên Passkey tối đa 50 ký tự.
+              credentialIdTooLong:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-27T10:00:00Z'
+                  errors:
+                  - field: credential.id
+                    code: MAX_LENGTH_EXCEEDED
+                    message: Định danh credential tối đa 255 ký tự theo giới hạn lưu trữ hiện tại; không cắt ngắn
+                      dữ liệu.
+              rawIdTooLong:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-27T10:00:00Z'
+                  errors:
+                  - field: credential.rawId
+                    code: MAX_LENGTH_EXCEEDED
+                    message: rawId tối đa 255 ký tự và phải cùng giá trị với id.
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/passkeys:
+  get:
+    summary: Xem danh sách Passkey của chính mình
+    description: Optional. Trả tối đa 10 Passkey, gồm id, name, createdAt và lastUsedAt; chưa có Passkey trả danh
+      sách rỗng. Không trả khoá công khai hoặc credential thô. Không nhận accountId từ client; Account SUSPENDED/DELETED
+      dùng TOKEN_REVOKED.
+    operationId: listPasskeys
+    tags:
+    - Auth
+    x-api-id: API-AUTH-14
+    x-req: REQ-AUTH-011
+    x-uc: UC-AUTH-011.1
+    security: *id003
+    x-roles:
+    - NORMAL_USER
+    - VERIFIED_DOCTOR
+    responses:
+      '200':
+        description: Danh sách Passkey thuộc Account của người gọi.
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                data:
+                  type: array
+                  maxItems: 10
+                  items:
+                    $ref: '#/x-schemas/PasskeySummary'
+              required:
+              - data
+            examples:
+              passkeys:
+                value:
+                  data:
+                  - *id004
+              empty:
+                value:
+                  data: []
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '401':
+        description: UNAUTHENTICATED; TOKEN_INVALID; TOKEN_EXPIRED; TOKEN_REVOKED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Bạn chưa đăng nhập. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Thông tin phiên không hợp lệ. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+/auth/passkeys/{id}:
+  patch:
+    summary: Đổi tên một Passkey của chính mình
+    description: Optional. name bắt buộc, trim, không rỗng, tối đa 50 ký tự. Passkey không tồn tại hoặc thuộc Account
+      khác đều trả cùng 404 NOT_FOUND. Không đổi credential, không thu hồi Access Token/Refresh Token.
+    operationId: renamePasskey
+    tags:
+    - Auth
+    x-api-id: API-AUTH-15
+    x-req: REQ-AUTH-011
+    x-uc: UC-AUTH-011.2
+    security: *id003
+    x-roles:
+    - NORMAL_USER
+    - VERIFIED_DOCTOR
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/idParam
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 50
+                x-db-source:
+                - passkeys.name
+                x-db-kind: input
+                x-db-transform: trim trước kiểm tra 1..50 ký tự
+            required:
+            - name
+          examples:
+            rename:
+              value:
+                name: Điện thoại cá nhân
+    responses:
+      '200':
+        description: Passkey sau khi đổi tên.
+        content:
+          application/json:
+            schema:
+              $ref: '#/x-schemas/PasskeySummary'
+            examples:
+              renamed:
+                value:
+                  id: 8bcf0b25-d17c-4e5d-ac3d-8bdc9d181b67
+                  name: Điện thoại cá nhân
+                  createdAt: '2026-11-21T10:00:00Z'
+                  lastUsedAt: null
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: UNAUTHENTICATED; TOKEN_INVALID; TOKEN_EXPIRED; TOKEN_REVOKED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Bạn chưa đăng nhập. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Thông tin phiên không hợp lệ. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '404':
+        description: NOT_FOUND (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy Passkey.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: name
+                    code: BLANK
+                    message: Tên Passkey không được rỗng sau trim.
+              invalidId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-27T10:00:00Z'
+                  errors:
+                  - field: id
+                    code: INVALID_FORMAT
+                    message: id phải là UUID do server cấp.
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+  delete:
+    summary: Xoá một Passkey của chính mình
+    description: Optional. Xoá vật lý Passkey, không cần nhập lại mật khẩu; cho phép xoá Passkey cuối cùng vì Account
+      luôn có mật khẩu. Passkey không tồn tại hoặc thuộc Account khác đều 404 NOT_FOUND. Không thu hồi Access Token/Refresh
+      Token đang hoạt động. Request không có body.
+    operationId: deletePasskey
+    tags:
+    - Auth
+    x-api-id: API-AUTH-16
+    x-req: REQ-AUTH-011
+    x-uc: UC-AUTH-011.3
+    security: *id003
+    x-roles:
+    - NORMAL_USER
+    - VERIFIED_DOCTOR
+    parameters:
+    - $ref: ../components/common.yaml#/components/parameters/idParam
+    responses:
+      '204':
+        description: Passkey đã xoá; không có body.
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '401':
+        description: UNAUTHENTICATED; TOKEN_INVALID; TOKEN_EXPIRED; TOKEN_REVOKED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Bạn chưa đăng nhập. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Thông tin phiên không hợp lệ. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '404':
+        description: NOT_FOUND (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              NOT_FOUND:
+                value:
+                  status: 404
+                  code: NOT_FOUND
+                  message: Không tìm thấy Passkey.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        $ref: ../components/common.yaml#/components/responses/ForbiddenError
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+      '422':
+        description: Định danh Passkey sai định dạng UUID; không thực hiện thay đổi.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              invalidId:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-27T10:00:00Z'
+                  errors:
+                  - field: id
+                    code: INVALID_FORMAT
+                    message: id phải là UUID do server cấp.
+/auth/password:
+  put:
+    summary: Đổi mật khẩu và thu hồi Refresh Token các phiên khác
+    description: 'Chỉ NORMAL_USER/VERIFIED_DOCTOR; ADMIN trả 403 FORBIDDEN theo REQ-AUTH-012. Access Token và cookie
+      refreshToken của cùng Account/phiên hiện tại phải còn hiệu lực. Server kiểm tra Origin/Referer, currentPassword
+      và newPassword khác mật khẩu hiện tại; confirmPassword chỉ kiểm tra tại UI, không gửi API. Giao dịch nguyên
+      tử cập nhật password hash và thu hồi mọi Refresh Token trừ phiên hiện tại; không xoay vòng hoặc thu hồi Refresh
+      Token hiện tại. Service xác định phiên bằng refresh_tokens.family_id, giữ token hoạt động của family hiện
+      tại và thu hồi token hoạt động của các family khác; giữ lịch sử token đã thu hồi để phát hiện reuse. Access
+      Token phiên khác tự hết hạn tối đa 15 phút. Không email, Notification hoặc audit log. Tham chiếu SD-AUTH-06.
+      SRS hiện hành bổ sung API-AUTH-17 dù issue #80 còn ghi 16 endpoint AUTH.'
+    operationId: changePassword
+    tags:
+    - Auth
+    x-api-id: API-AUTH-17
+    x-req: REQ-AUTH-012
+    x-uc: UC-AUTH-012
+    security: *id005
+    x-roles:
+    - NORMAL_USER
+    - VERIFIED_DOCTOR
+    parameters:
+    - name: Origin
+      in: header
+      required: false
+      description: Origin của frontend MediQ được cấu hình theo môi trường. Bắt buộc có Origin hợp lệ hoặc Referer
+        hợp lệ; nếu cả hai thiếu, Origin=null hay không khớp thì từ chối 403 FORBIDDEN trước khi thay đổi phiên.
+      schema:
+        type: string
+        format: uri
+      example: https://mediq.health
+    - name: Referer
+      in: header
+      required: false
+      description: Dùng origin trích từ URL Referer khi Origin vắng mặt. Không dùng thay cho Origin khi Origin đã
+        có nhưng sai.
+      schema:
+        type: string
+        format: uri
+      example: https://mediq.health/settings/security
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              currentPassword:
+                $ref: '#/x-schemas/CurrentPassword'
+              newPassword:
+                $ref: '#/x-schemas/NewPassword'
+            required:
+            - currentPassword
+            - newPassword
+          examples:
+            change:
+              value:
+                currentPassword: MediQ2026!
+                newPassword: MediQ2026!New
+    responses:
+      '204':
+        description: Đã đổi mật khẩu; không có body, không Set-Cookie, phiên hiện tại tiếp tục.
+        headers:
+          Cache-Control:
+            description: Không lưu cache dữ liệu xác thực hoặc secret.
+            schema:
+              type: string
+            example: no-store
+      '400':
+        description: MALFORMED_REQUEST (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              MALFORMED_REQUEST:
+                value:
+                  status: 400
+                  code: MALFORMED_REQUEST
+                  message: Yêu cầu sai cấu trúc. Vui lòng kiểm tra định dạng JSON và Content-Type.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '401':
+        description: UNAUTHENTICATED; TOKEN_INVALID; TOKEN_EXPIRED; TOKEN_REVOKED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              UNAUTHENTICATED:
+                value:
+                  status: 401
+                  code: UNAUTHENTICATED
+                  message: Bạn chưa đăng nhập. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_INVALID:
+                value:
+                  status: 401
+                  code: TOKEN_INVALID
+                  message: Thông tin phiên không hợp lệ. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_EXPIRED:
+                value:
+                  status: 401
+                  code: TOKEN_EXPIRED
+                  message: Phiên đã hết hạn. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              TOKEN_REVOKED:
+                value:
+                  status: 401
+                  code: TOKEN_REVOKED
+                  message: Phiên đã bị vô hiệu hoá. Vui lòng đăng nhập lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '403':
+        description: FORBIDDEN; INVALID_PASSWORD (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              FORBIDDEN:
+                value:
+                  status: 403
+                  code: FORBIDDEN
+                  message: Yêu cầu không được phép.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+              INVALID_PASSWORD:
+                value:
+                  status: 403
+                  code: INVALID_PASSWORD
+                  message: Mật khẩu hiện tại không đúng. Vui lòng thử lại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '422':
+        description: VALIDATION_FAILED (SRS 3.1.4.4).
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              VALIDATION_FAILED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+                  errors:
+                  - field: newPassword
+                    code: PASSWORD_POLICY_VIOLATION
+                    message: Mật khẩu mới phải đáp ứng chính sách mật khẩu.
+              PASSWORD_UNCHANGED:
+                value:
+                  status: 422
+                  code: VALIDATION_FAILED
+                  message: Dữ liệu không hợp lệ. Vui lòng kiểm tra lại các trường được đánh dấu.
+                  errors:
+                  - field: newPassword
+                    code: PASSWORD_UNCHANGED
+                    message: Mật khẩu mới phải khác mật khẩu hiện tại.
+                  details: null
+                  timestamp: '2026-11-21T10:00:00Z'
+      '429':
+        description: Đã nhập sai mật khẩu xác nhận 5 lần trong 15 phút (bộ đếm riêng theo Account, dùng chung cho PUT /auth/password và DELETE /users/me, không khóa đăng nhập). Chờ hết Retry-After rồi thử lại.
+        headers:
+          Retry-After:
+            description: Số giây còn lại đến khi hết chặn.
+            schema:
+              type: integer
+              minimum: 1
+        content:
+          application/json:
+            schema:
+              $ref: ../components/common.yaml#/components/schemas/ErrorResponse
+            examples:
+              TOO_MANY_REQUESTS:
+                value:
+                  status: 429
+                  code: TOO_MANY_REQUESTS
+                  message: Bạn đã nhập sai mật khẩu quá nhiều lần. Vui lòng thử lại sau.
+                  details:
+                    retryAfterSeconds: 540
+                  timestamp: '2026-11-21T10:00:00Z'
+      '500':
+        $ref: ../components/common.yaml#/components/responses/InternalServerError
+x-schemas:
+  Email:
+    type: string
+    format: email
+    minLength: 1
+    maxLength: 254
+    description: Trim trước khi kiểm tra; lưu dạng chữ thường. Email không thay đổi sau đăng ký.
+    x-db-source:
+    - accounts.email
+    x-db-kind: input
+    x-db-transform: trim + lowercase trước lookup/INSERT; raw email không xuất trong PublicProfile
+  CurrentPassword:
+    type: string
+    format: password
+    minLength: 1
+    writeOnly: true
+    description: Mật khẩu hiện tại, bắt buộc và không rỗng. Không áp lại chính sách mật khẩu mới lên mật khẩu dùng
+      để xác thực.
+    x-db-source:
+    - accounts.password_hash
+    x-db-kind: input-only
+    x-db-transform: đối chiếu password hash; không lưu plaintext
+  NewPassword:
+    type: string
+    format: password
+    minLength: 8
+    maxLength: 64
+    writeOnly: true
+    pattern: ^(?=[\s\S]*[a-z])(?=[\s\S]*[A-Z])(?=[\s\S]*[0-9])(?=[\s\S]*[!@#$%^&*,./<>?_+=~\-])[\s\S]{8,64}$
+    description: 'NFR-04.2: 8–64 ký tự, ít nhất một chữ thường ASCII, chữ hoa ASCII, chữ số và một ký tự trong tập
+      đúng 19 ký tự ! @ # $ % ^ & * , . / < > ? - _ = + ~. Mọi vi phạm chính sách dùng duy nhất PASSWORD_POLICY_VIOLATION.'
+    x-db-source:
+    - accounts.password_hash
+    x-db-kind: input-only
+    x-db-transform: băm tại Service; không ánh xạ giới hạn plaintext 8..64 sang độ dài hash VARCHAR(255)
+  OneTimeToken:
+    type: string
+    minLength: 1
+    writeOnly: true
+    description: 'Token ngẫu nhiên 32 byte mã hoá base64url do server cấp; chỉ lưu bản băm. Thiếu/rỗng: 422; token
+      không khớp/đã dùng/hết hạn: 400 với mã nghiệp vụ tương ứng.'
+    x-db-source:
+    - email_verification_tokens.token_hash
+    - password_reset_tokens.token_hash
+    x-db-kind: input-only
+    x-db-transform: băm SHA-256 thành 64 ký tự hex để lookup; raw token không lưu DB
+  TotpCode:
+    type: string
+    pattern: ^[0-9]{6}$
+    minLength: 6
+    maxLength: 6
+    writeOnly: true
+    description: Giữ số 0 đầu chuỗi. RFC 6238 SHA-1, chu kỳ 30 giây, cho phép lệch ±1 chu kỳ.
+  MessageResponse:
+    type: object
+    additionalProperties: false
+    properties:
+      message:
+        type: string
+        minLength: 1
+    required:
+    - message
+  SessionResponse:
+    type: object
+    additionalProperties: false
+    properties:
+      accessToken:
+        type: string
+        description: JWT Access Token, chỉ lưu trong bộ nhớ trình duyệt. Service xác minh chữ ký, hạn 15 phút,
+          Account ACTIVE và accounts.token_valid_after (NFR-04.6). Token có iat <= token_valid_after bị
+          TOKEN_REVOKED kể cả Account đã được unsuspend; Redis chỉ cache mốc này, nguồn chuẩn là cột DB. Không áp
+          quy tắc family đang hoạt động cho mọi request vì logout/đổi mật khẩu không thu hồi Access Token theo SRS.
+        x-db-kind: protocol
+      tokenType:
+        type: string
+        const: Bearer
+        x-db-kind: protocol
+      expiresIn:
+        type: integer
+        const: 900
+        description: Thời gian sống Access Token, đơn vị giây.
+        x-db-kind: protocol
+      role:
+        type: string
+        enum: *id001
+        x-db-source:
+        - accounts.role
+    required:
+    - accessToken
+    - tokenType
+    - expiresIn
+    - role
+    description: Phiên hoàn chỉnh. Refresh Token chỉ xuất hiện trong Set-Cookie, không có thuộc tính refreshToken
+      trong body. Cutoff SUSPEND là quyết định Service để giữ hiệu lực thu hồi qua unsuspend/restart trên DDL
+      hiện có; so sánh thời điểm phát hành JWT với thời điểm sự kiện. Nếu thư viện chỉ hỗ trợ iat nguyên giây,
+      dùng so sánh an toàn iat <= cutoff và chỉ cấp token đăng nhập mới sau giây cutoff; không đặt iat tương lai.
+  PendingTwoFactorResponse:
+    type: object
+    additionalProperties: false
+    properties:
+      requiresTwoFactor:
+        type: boolean
+        const: true
+        x-db-kind: protocol
+      challengeToken:
+        type: string
+        minLength: 1
+        description: Định danh phiên chờ 2FA, dùng một lần, tối đa 300 giây; không dùng làm Access Token. Ánh xạ
+          tới trạng thái tạm trong dịch vụ challenge/Redis có TTL, không có cột challenge_token ở DDL 01.
+        x-db-kind: protocol
+      expiresIn:
+        type: integer
+        const: 300
+        x-db-kind: protocol
+    required:
+    - requiresTwoFactor
+    - challengeToken
+    - expiresIn
+  PasskeySummary:
+    type: object
+    additionalProperties: false
+    properties:
+      id:
+        type: string
+        format: uuid
+        description: passkeys.id; UUID nội bộ, không phải credential_id của WebAuthn.
+        x-db-source:
+        - passkeys.id
+      name:
+        type: string
+        minLength: 1
+        maxLength: 50
+        description: passkeys.name; 1–50 ký tự sau trim.
+        x-db-source:
+        - passkeys.name
+      createdAt:
+        type: string
+        format: date-time
+        description: passkeys.created_at (TIMESTAMPTZ NOT NULL), xuất ISO 8601 UTC.
+        x-db-source:
+        - passkeys.created_at
+      lastUsedAt:
+        type:
+        - string
+        - 'null'
+        format: date-time
+        description: passkeys.last_used_at (TIMESTAMPTZ nullable); null nếu chưa đăng nhập bằng Passkey này.
+        x-db-source:
+        - passkeys.last_used_at
+    required:
+    - id
+    - name
+    - createdAt
+    - lastUsedAt
+    description: Không trả publicKey, credentialId thô, signCount hoặc dữ liệu WebAuthn thô.
+    x-db-mapping:
+      source: passkeys
+      columns:
+        id: id
+        name: name
+        createdAt: created_at
+        lastUsedAt: last_used_at
+      excluded:
+      - account_id
+      - credential_id
+      - public_key
+      - sign_count
+      - aaguid
+  CredentialId:
+    type: string
+    minLength: 1
+    maxLength: 255
+    pattern: ^[A-Za-z0-9_-]+$
+    description: Base64url không padding của định danh credential. Giới hạn 255 ký tự là giới hạn lưu trữ passkeys.credential_id
+      VARCHAR(255) ở DDL 01, không phải giới hạn tối đa của chuẩn WebAuthn. Vượt giới hạn trả 422 VALIDATION_FAILED
+      với errors[].code MAX_LENGTH_EXCEEDED trước khi ghi DB; không cắt ngắn giá trị.
+    x-db-column: passkeys.credential_id
+    x-db-source:
+    - passkeys.credential_id
+  Base64Url:
+    type: string
+    minLength: 1
+    pattern: ^[A-Za-z0-9_-]+$
+    description: Dữ liệu nhị phân mã hoá base64url không padding; trình duyệt chuyển thành/ra ArrayBuffer theo WebAuthn.
+  WebAuthnChallenge:
+    type: string
+    minLength: 43
+    maxLength: 43
+    pattern: ^[A-Za-z0-9_-]{43}$
+    description: 32 byte ngẫu nhiên mật mã, base64url không padding; hiệu lực 5 phút và dùng một lần. Server gắn
+      challenge với mục đích LOGIN/REGISTER và Account khi đăng ký. Trạng thái challenge/purpose/origin/RP ID được
+      giữ tạm trong dịch vụ challenge/Redis có TTL, không thêm cột challenge vào passkeys.
+    x-db-kind: protocol
+  CredentialDescriptor:
+    type: object
+    additionalProperties: false
+    properties:
+      type:
+        type: string
+        const: public-key
+      id:
+        $ref: '#/x-schemas/CredentialId'
+      transports:
+        type: array
+        items:
+          type: string
+          enum:
+          - usb
+          - nfc
+          - ble
+          - internal
+          - hybrid
+        uniqueItems: true
+    required:
+    - type
+    - id
+  AssertionCredential:
+    type: object
+    additionalProperties: false
+    properties:
+      id:
+        $ref: '#/x-schemas/CredentialId'
+      rawId:
+        $ref: '#/x-schemas/CredentialId'
+      type:
+        type: string
+        const: public-key
+      response:
+        type: object
+        additionalProperties: false
+        properties:
+          clientDataJSON:
+            $ref: '#/x-schemas/Base64Url'
+          authenticatorData:
+            $ref: '#/x-schemas/Base64Url'
+          signature:
+            $ref: '#/x-schemas/Base64Url'
+          userHandle:
+            type:
+            - string
+            - 'null'
+            pattern: ^[A-Za-z0-9_-]+$
+        required:
+        - clientDataJSON
+        - authenticatorData
+        - signature
+      clientExtensionResults:
+        type: object
+        additionalProperties: true
+    required:
+    - id
+    - rawId
+    - type
+    - response
+    description: PublicKeyCredential JSON của navigator.credentials.get(); id và rawId phải cùng giá trị. clientDataJSON
+      phải mang type webauthn.get, challenge server đã cấp và origin hợp lệ; authenticatorData phải khớp rpIdHash,
+      UP/UV; server xác minh chữ ký và signCount theo WebAuthn.
+  AttestationCredential:
+    type: object
+    additionalProperties: false
+    properties:
+      id:
+        $ref: '#/x-schemas/CredentialId'
+      rawId:
+        $ref: '#/x-schemas/CredentialId'
+      type:
+        type: string
+        const: public-key
+      response:
+        type: object
+        additionalProperties: false
+        properties:
+          clientDataJSON:
+            $ref: '#/x-schemas/Base64Url'
+          attestationObject:
+            $ref: '#/x-schemas/Base64Url'
+          transports:
+            type: array
+            items:
+              type: string
+              enum:
+              - usb
+              - nfc
+              - ble
+              - internal
+              - hybrid
+            uniqueItems: true
+        required:
+        - clientDataJSON
+        - attestationObject
+      clientExtensionResults:
+        type: object
+        additionalProperties: true
+    required:
+    - id
+    - rawId
+    - type
+    - response
+    description: PublicKeyCredential JSON của navigator.credentials.create(); id = rawId. Server kiểm tra type webauthn.create,
+      challenge, origin, rpIdHash, UP/UV và attestation; trích xuất khoá COSE đã xác minh từ attestationObject,
+      không tin khoá công khai rời do client khai báo.
+  LoginPasskeyOptions:
+    type: object
+    additionalProperties: false
+    properties:
+      purpose:
+        type: string
+        const: LOGIN
+      publicKey:
+        type: object
+        additionalProperties: false
+        properties:
+          challenge:
+            $ref: '#/x-schemas/WebAuthnChallenge'
+          rpId:
+            type: string
+            minLength: 1
+          timeout:
+            type: integer
+            const: 300000
+          userVerification:
+            type: string
+            const: required
+        required:
+        - challenge
+        - rpId
+        - timeout
+        - userVerification
+    required:
+    - purpose
+    - publicKey
+    description: Đăng nhập bằng discoverable credential; không yêu cầu email hoặc lộ danh sách Passkey của Account.
+      Chuyển publicKey.challenge sang ArrayBuffer trước navigator.credentials.get().
+  RegisterPasskeyOptions:
+    type: object
+    additionalProperties: false
+    properties:
+      purpose:
+        type: string
+        const: REGISTER
+      publicKey:
+        type: object
+        additionalProperties: false
+        properties:
+          challenge:
+            $ref: '#/x-schemas/WebAuthnChallenge'
+          rp:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                type: string
+                minLength: 1
+              name:
+                type: string
+                minLength: 1
+            required:
+            - id
+            - name
+          user:
+            type: object
+            additionalProperties: false
+            properties:
+              id:
+                $ref: '#/x-schemas/Base64Url'
+                x-db-source:
+                - accounts.id
+                x-db-kind: derived
+                x-db-transform: Base64url không padding của 16 byte UUID accounts.id; user handle ổn định, không
+                  dùng email
+                description: 'User handle opaque ổn định: base64url của 16 byte UUID accounts.id, không phải email.'
+              name:
+                type: string
+                minLength: 1
+                x-db-source:
+                - accounts.username
+              displayName:
+                type: string
+                minLength: 1
+                maxLength: 100
+                x-db-source:
+                - accounts.display_name
+            required:
+            - id
+            - name
+            - displayName
+          pubKeyCredParams:
+            type: array
+            minItems: 1
+            items:
+              type: object
+              additionalProperties: false
+              properties:
+                type:
+                  type: string
+                  const: public-key
+                alg:
+                  type: integer
+              required:
+              - type
+              - alg
+          timeout:
+            type: integer
+            const: 300000
+          excludeCredentials:
+            type: array
+            maxItems: 10
+            items:
+              $ref: '#/x-schemas/CredentialDescriptor'
+          authenticatorSelection:
+            type: object
+            additionalProperties: false
+            properties:
+              residentKey:
+                type: string
+                const: required
+              userVerification:
+                type: string
+                const: required
+            required:
+            - residentKey
+            - userVerification
+          attestation:
+            type: string
+            const: none
+        required:
+        - challenge
+        - rp
+        - user
+        - pubKeyCredParams
+        - timeout
+        - excludeCredentials
+        - authenticatorSelection
+        - attestation
+    required:
+    - purpose
+    - publicKey
+    description: user.id là user handle opaque ổn định, không dùng email. Chuyển các trường base64url challenge/user.id/excludeCredentials[].id
+      sang ArrayBuffer trước navigator.credentials.create(). Cấu hình rpId/origin lấy từ môi trường triển khai.
