@@ -76,7 +76,7 @@ function Overview({ data }: { data: Dashboard }) {
               <span className="flex-1">{label}</span><strong>{number.format(count)}</strong><ArrowRight className="size-4" aria-hidden />
             </Link>
           ))}
-          <Link className="mt-5 inline-block font-semibold text-primary-700 underline" to="/admin/tags">Quản lý thẻ chuyên khoa</Link>
+          <Link className="mt-5 inline-block font-semibold text-primary-700 underline" to="/admin/tags">Quản lý chủ đề</Link>
         </Card>
       </div>
     </>

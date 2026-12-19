@@ -66,12 +66,12 @@ function TagRail({ basePath = '/' }: { basePath?: '/' | '/articles' }) {
   const tags = tagsQuery.data?.items ?? []
   return (
     <Card>
-      <h2 className="text-h4 font-semibold">Chuyên khoa</h2>
+      <h2 className="text-h4 font-semibold">Chủ đề</h2>
       {tagsQuery.isLoading ? (
-        <p className="mt-3 text-body-md text-neutral-500">Đang tải chuyên khoa…</p>
+        <p className="mt-3 text-body-md text-neutral-500">Đang tải chủ đề…</p>
       ) : tagsQuery.isError ? (
         <div className="mt-3">
-          <ErrorBanner message="Không tải được chuyên khoa." onRetry={() => void tagsQuery.refetch()} />
+          <ErrorBanner message="Không tải được chủ đề." onRetry={() => void tagsQuery.refetch()} />
         </div>
       ) : (
         <ul className="mt-3 flex flex-wrap gap-2">
@@ -97,8 +97,8 @@ function TagFilter({ value, onChange }: { value: string; onChange: (v: string) =
   return (
     <>
       <div className="hidden md:block">
-        <Select label="Lọc theo thẻ" value={value} onChange={(e) => onChange(e.target.value)}>
-          <option value="">Tất cả chuyên khoa</option>
+        <Select label="Lọc theo chủ đề" value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Tất cả chủ đề</option>
           {tags.map((t) => (
             <option key={t.id} value={t.id}>{t.name}</option>
           ))}
@@ -110,7 +110,7 @@ function TagFilter({ value, onChange }: { value: string; onChange: (v: string) =
       <Drawer
         open={open}
         onClose={() => setOpen(false)}
-        title="Lọc theo chuyên khoa"
+        title="Lọc theo chủ đề"
         side="bottom"
         footer={
           <div className="flex gap-3">
@@ -184,7 +184,7 @@ export function FeedPage() {
 
       {selectedTag && (
         <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-body-md">
-          <span className="text-neutral-700">Đang lọc theo chuyên khoa:</span>
+          <span className="text-neutral-700">Đang lọc theo chủ đề:</span>
           {selectedTagObj ? (
             <TagChip tag={{ id: selectedTagObj.id, name: selectedTagObj.name }} asLink={false} />
           ) : (
@@ -208,7 +208,7 @@ export function FeedPage() {
           <EmptyState
             icon={<FileQuestion />}
             title={selectedTag ? 'Chưa có câu hỏi phù hợp' : 'Chưa có câu hỏi nào'}
-            description={selectedTag ? 'Chưa có câu hỏi thuộc chuyên khoa này.' : 'Hãy là người đầu tiên đặt câu hỏi.'}
+            description={selectedTag ? 'Chưa có câu hỏi thuộc chủ đề này.' : 'Hãy là người đầu tiên đặt câu hỏi.'}
             action={
               <div className="flex flex-wrap justify-center gap-3">
                 {selectedTag && (
@@ -277,7 +277,7 @@ export function ArticlesFeedPage() {
 
       {selectedTag && (
         <div className="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-body-md">
-          <span className="text-neutral-700">Đang lọc theo chuyên khoa:</span>
+          <span className="text-neutral-700">Đang lọc theo chủ đề:</span>
           {selectedTagObj ? (
             <TagChip tag={{ id: selectedTagObj.id, name: selectedTagObj.name }} asLink={false} />
           ) : (
@@ -304,7 +304,7 @@ export function ArticlesFeedPage() {
             <EmptyState
               icon={<FileQuestion />}
               title="Chưa có bài viết nào"
-              description={selectedTag ? 'Chưa có bài viết thuộc chuyên khoa này.' : 'Chưa có bài viết chuyên môn nào được xuất bản.'}
+              description={selectedTag ? 'Chưa có bài viết thuộc chủ đề này.' : 'Chưa có bài viết chuyên môn nào được xuất bản.'}
               action={
                 <div className="flex flex-wrap justify-center gap-3">
                   {selectedTag && <Button variant="outline" onClick={() => updateTag('')}>Bỏ lọc</Button>}
@@ -354,7 +354,7 @@ const SEARCH_CATEGORIES: Array<[SearchCategory, string]> = [
   ['QUESTIONS', 'Câu hỏi'],
   ['DOCTORS', 'Bác sĩ'],
   ['USERS', 'Người dùng'],
-  ['TAGS', 'Thẻ chuyên khoa'],
+  ['TAGS', 'Chủ đề'],
 ]
 
 function SearchResultCard({ item, q }: { item: GlobalSearchItem; q: string }) {
@@ -429,7 +429,7 @@ function SearchResultCard({ item, q }: { item: GlobalSearchItem; q: string }) {
 
   return (
     <Card>
-      <Badge>Thẻ chuyên khoa</Badge>
+      <Badge>Chủ đề</Badge>
       <div className="mt-3">
         <TagChip tag={{ id: item.id, name: item.tagName ?? '' }} />
       </div>
@@ -512,7 +512,7 @@ export function SearchPage() {
 
         {!urlQ ? (
           <div className="mt-6">
-            <p className="text-body-md text-neutral-700">Gợi ý chuyên khoa:</p>
+            <p className="text-body-md text-neutral-700">Gợi ý chủ đề:</p>
             <ul className="mt-3 flex flex-wrap gap-2">
               {(tagsQuery.data?.items ?? []).map((t) => (
                 <li key={t.id}>
@@ -542,7 +542,7 @@ export function SearchPage() {
                 <EmptyState
                   icon={<SearchX />}
                   title="Không tìm thấy kết quả"
-                  description="Thử từ khoá khác hoặc duyệt theo chuyên khoa."
+                  description="Thử từ khoá khác hoặc duyệt theo chủ đề."
                   action={
                     <div className="flex flex-wrap justify-center gap-3">
                       {page > 1 && (
@@ -599,16 +599,16 @@ export function TagsPage() {
 
   return (
     <BrowseLayout>
-      <SectionTitle>Khám phá chuyên khoa</SectionTitle>
+      <SectionTitle>Khám phá chủ đề</SectionTitle>
       {tagsQuery.isLoading ? (
         <SkeletonList count={2} />
       ) : tagsQuery.isError ? (
         <ErrorBanner
-          message={tagsQuery.error.message || 'Không tải được danh mục chuyên khoa.'}
+          message={tagsQuery.error.message || 'Không tải được danh mục chủ đề.'}
           onRetry={() => void tagsQuery.refetch()}
         />
       ) : tags.length === 0 ? (
-        <EmptyState icon={<Hash />} title="Chưa có chuyên khoa" description="Danh mục thẻ chuyên khoa hiện đang trống." />
+        <EmptyState icon={<Hash />} title="Chưa có chủ đề" description="Danh mục chủ đề hiện đang trống." />
       ) : (
         <>
           <ul className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
@@ -637,7 +637,7 @@ export function TagsPage() {
                 page={tagsQuery.data.page}
                 pageCount={tagsQuery.data.totalPages}
                 onChange={setTagPage}
-                summary={`${tagsQuery.data.totalItems} chuyên khoa`}
+                summary={`${tagsQuery.data.totalItems} chủ đề`}
               />
             </div>
           )}
@@ -676,7 +676,7 @@ export function TagsPage() {
               <SkeletonList />
             ) : tagContentsQuery.isError && contents.length === 0 ? (
               <ErrorBanner
-                message={tagContentsQuery.error.message || 'Không tải được nội dung theo thẻ.'}
+                message={tagContentsQuery.error.message || 'Không tải được nội dung theo chủ đề.'}
                 onRetry={() => void tagContentsQuery.refetch()}
               />
             ) : contents.length === 0 ? (

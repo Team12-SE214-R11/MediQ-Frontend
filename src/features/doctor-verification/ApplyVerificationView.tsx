@@ -120,7 +120,7 @@ function ApplyFormInner({
 
   return (
     <form onSubmit={submit} noValidate>
-      <Breadcrumb items={['Trang chủ', 'Xác minh Bác sĩ', 'Nộp hồ sơ']} />
+      <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, { label: 'Xác minh Bác sĩ', to: '/doctor-verification/status' }, 'Nộp hồ sơ']} />
       <Card>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-h2 text-primary-900 md:text-h1">Nộp hồ sơ xác minh bác sĩ</h1>
