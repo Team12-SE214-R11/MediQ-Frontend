@@ -458,14 +458,15 @@ export function SearchPage() {
   // Debounce 300ms khi gõ vào ô tìm kiếm (WF-SEARCH-01 & Issue #9).
   const debouncedInput = useDebouncedValue(input.trim(), 300)
   useEffect(() => {
-    if (debouncedInput === urlQ) return
+    // Bỏ qua giá trị debounce cũ (vd. vừa Enter/submit từ header) để không xoá q vừa đặt.
+    if (debouncedInput === urlQ || debouncedInput !== input.trim()) return
     const next = new URLSearchParams()
     if (debouncedInput) {
       next.set('q', debouncedInput)
       if (category !== 'ALL') next.set('category', category)
     }
     setParams(next, { replace: true })
-  }, [debouncedInput, urlQ, category, setParams])
+  }, [debouncedInput, input, urlQ, category, setParams])
 
   const tagsQuery = useTags({ page: 1, size: LIMITS.pageSize }, !urlQ)
   const searchQuery = useGlobalSearch({ q: urlQ, category, page, size: LIMITS.pageSize })
