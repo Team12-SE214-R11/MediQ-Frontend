@@ -125,8 +125,14 @@ const NAV = [
   { to: '/', label: 'Câu hỏi', icon: MessageCircleQuestion, end: true },
   { to: '/articles', label: 'Bài viết', icon: BookOpen },
   { to: '/tags', label: 'Chủ đề', icon: Hash },
+  { to: '/search', label: 'Tìm kiếm', icon: Search },
   { to: '/profile/saved', label: 'Đã lưu', icon: Bookmark },
 ]
+
+/** Layout route: bọc các trang tài khoản trong khuôn B để vẫn có SideNav. */
+export function WithSideNav() {
+  return <BrowseLayout><Outlet /></BrowseLayout>
+}
 
 export function SideNav() {
   return (
@@ -418,7 +424,7 @@ export function AppLayout() {
             </div>
           </div>
           <ul onClick={() => setDrawer(false)} className="border-b border-neutral-200">
-            {NAV.slice(0, 3).map(({ to, label, icon: Icon }) => (
+            {NAV.slice(0, 4).map(({ to, label, icon: Icon }) => (
               <li key={to}><Link to={to} className="flex h-12 items-center gap-3 px-4 text-body-md text-neutral-900 hover:bg-neutral-100"><Icon className="size-5" />{label}</Link></li>
             ))}
             <li>
@@ -444,7 +450,7 @@ export function AppLayout() {
 // ---------- Admin layout (khuôn F) ----------
 const ADMIN_NAV = [
   [{ to: '/admin', label: 'Tổng quan KPI', icon: LayoutDashboard, end: true }, { to: '/admin/verifications', label: 'Thẩm định BS', icon: ClipboardList, queue: 'dv' }, { to: '/admin/reports', label: 'Báo cáo VP', icon: Flag, queue: 'rp' }],
-  [{ to: '/admin/accounts', label: 'Tài khoản', icon: Users }, { to: '/admin/tags', label: 'Danh mục Thẻ', icon: Tags }],
+  [{ to: '/admin/accounts', label: 'Tài khoản', icon: Users }, { to: '/admin/tags', label: 'Danh mục Chủ đề', icon: Tags }],
   [{ to: '/admin/audit-logs', label: 'Audit Log', icon: FileSearch }, { to: '/admin/security', label: 'Bảo mật tài khoản', icon: ShieldCheck }],
 ] as const
 
@@ -482,14 +488,14 @@ export function AdminLayout() {
   return (
     <div className="flex min-h-dvh bg-neutral-50">
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col bg-primary-950 text-white lg:flex">
-        <div className="flex h-16 items-center gap-2 px-4"><Logo dark /><span className="text-caption text-primary-300">Admin Portal</span></div>
+        <div className="flex h-16 items-center gap-2 px-4"><Link to="/admin" aria-label="MediQ Admin"><Logo dark /></Link><span className="text-caption text-primary-300">Admin Portal</span></div>
         {navigation}
         {adminFooter}
       </aside>
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-[100] flex h-16 items-center gap-3 border-b border-neutral-200 bg-white px-4 text-body-md text-neutral-700 md:px-8">
           <IconButton label="Mở menu quản trị" className="lg:hidden" onClick={() => setDrawer(true)}><Menu className="size-6" /></IconButton>
-          <span>Admin</span> <span className="text-neutral-500" aria-hidden>›</span> <span className="min-w-0 truncate font-semibold text-neutral-900">{current?.label ?? 'Tổng quan KPI'}</span>
+          <Link to="/admin" className="hover:underline">Admin</Link> <span className="text-neutral-500" aria-hidden>›</span> <span className="min-w-0 truncate font-semibold text-neutral-900">{current?.label ?? 'Tổng quan KPI'}</span>
         </header>
         <main id="main" className="p-4 md:p-8"><Outlet /></main>
       </div>

@@ -39,7 +39,7 @@ export function VerificationStatusView() {
   if (statusQuery.isLoading) {
     return (
       <div className="mx-auto max-w-[1063px] space-y-6">
-        <Breadcrumb items={['Trang chủ', 'Xác minh Bác sĩ', 'Trạng thái hồ sơ']} />
+        <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, 'Xác minh Bác sĩ', 'Trạng thái hồ sơ']} />
         <SkeletonCard />
       </div>
     )
@@ -48,7 +48,7 @@ export function VerificationStatusView() {
   if (statusQuery.isError) {
     return (
       <div className="mx-auto max-w-[845px]">
-        <Breadcrumb items={['Trang chủ', 'Xác minh Bác sĩ', 'Trạng thái hồ sơ']} />
+        <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, 'Xác minh Bác sĩ', 'Trạng thái hồ sơ']} />
         <ErrorBanner
           message={statusQuery.error.message || 'Không tải được trạng thái hồ sơ xác minh.'}
           onRetry={() => void statusQuery.refetch()}
@@ -61,7 +61,7 @@ export function VerificationStatusView() {
   if (!v) {
     return (
       <div className="mx-auto max-w-[845px]">
-        <Breadcrumb items={['Trang chủ', 'Xác minh Bác sĩ']} />
+        <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, 'Xác minh Bác sĩ']} />
         <Card className="text-center">
           <ShieldCheck className="mx-auto size-16 text-badge-cyan" aria-hidden />
           <h1 className="mt-4 text-h2 text-primary-900">Trở thành Bác sĩ xác minh trên MediQ</h1>
@@ -98,7 +98,7 @@ export function VerificationStatusView() {
 
   return (
     <div className="mx-auto max-w-[1063px] space-y-6">
-      <Breadcrumb items={['Trang chủ', 'Xác minh Bác sĩ', 'Trạng thái hồ sơ']} />
+      <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, 'Xác minh Bác sĩ', 'Trạng thái hồ sơ']} />
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-h3 text-primary-900 md:text-h2">

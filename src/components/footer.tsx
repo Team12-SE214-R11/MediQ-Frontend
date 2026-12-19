@@ -124,7 +124,7 @@ export function Footer({
                   </li>
                   <li>
                     <Link to="/tags" className={link}>
-                      Chủ đề &amp; chuyên khoa
+                      Chủ đề
                     </Link>
                   </li>
                   <li>

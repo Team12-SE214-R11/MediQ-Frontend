@@ -124,9 +124,9 @@ function PostFormInner({
     body: !body.trim() ? 'Nội dung không được để trống.' : body.length > maxBody ? 'Nội dung vượt quá giới hạn.' : null,
     tags:
       tagIds.length === 0
-        ? 'Cần chọn ít nhất một thẻ chuyên khoa.'
+        ? 'Cần chọn ít nhất một chủ đề.'
         : tagIds.length > 5
-          ? 'Chỉ được chọn tối đa 5 thẻ chuyên khoa.'
+          ? 'Chỉ được chọn tối đa 5 chủ đề.'
           : null,
   }
 
@@ -276,7 +276,7 @@ function PostFormInner({
               <ul className="mt-3 list-disc space-y-2 pl-5 text-body-md text-neutral-700">
                 <li>Nêu rõ tuổi, triệu chứng, thời gian xuất hiện.</li>
                 <li>Đính kèm ảnh xét nghiệm hoặc đơn thuốc nếu có.</li>
-                <li>Chọn đúng chuyên khoa để bác sĩ phù hợp nhìn thấy.</li>
+                <li>Chọn đúng chủ đề để bác sĩ phù hợp nhìn thấy.</li>
               </ul>
             </Card>
             <InfoBox icon={<Lock />}>

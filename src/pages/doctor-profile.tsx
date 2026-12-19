@@ -57,7 +57,7 @@ export function DoctorProfilePage() {
 
   return (
     <div className="mx-auto max-w-[845px]">
-      <Breadcrumb items={['Trang chủ', 'Bác sĩ', account.displayName]} />
+      <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, 'Bác sĩ', account.displayName]} />
       <Card>
         <div className="flex flex-col items-center gap-4 text-center md:flex-row md:items-start md:text-left">
           <Avatar name={account.displayName} src={account.avatarUrl} size={120} ring={verified} />

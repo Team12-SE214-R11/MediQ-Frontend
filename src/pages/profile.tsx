@@ -33,7 +33,7 @@ export function UserProfilePage() {
   const doctor = account.verifiedDoctor
   return (
     <div className={NARROW}>
-      <Breadcrumb items={['Trang chủ', mine ? 'Hồ sơ của tôi' : 'Hồ sơ']} />
+      <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, mine ? 'Hồ sơ của tôi' : 'Hồ sơ']} />
       <Card>
         <div className="flex flex-col items-center gap-4 text-center md:flex-row md:items-start md:text-left">
           <Avatar name={account.displayName ?? ''} src={account.avatarUrl} size={96} ring={doctor} />
@@ -113,7 +113,7 @@ export function EditProfilePage() {
   }
   return (
     <form onSubmit={submit} className={cn(NARROW, 'space-y-4')}>
-      <Breadcrumb items={['Hồ sơ của tôi', 'Chỉnh sửa hồ sơ']} />
+      <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, { label: 'Hồ sơ của tôi', to: '/profile' }, 'Chỉnh sửa hồ sơ']} />
       {error && <ErrorBanner message={error.message} />}
       <Card>
         <h2 className="text-h4 font-semibold">Ảnh đại diện</h2>
@@ -178,6 +178,8 @@ export function SecurityPage() {
   const twofa = useAction()
   const passkeyAction = useAction()
   const [passkeyToDelete, setPasskeyToDelete] = useState<PasskeySummary | null>(null)
+  const [passkeyToRename, setPasskeyToRename] = useState<PasskeySummary | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
   const pwAction = useAction()
   const [curPw, setCurPw] = useState('')
   const [newPw, setNewPw] = useState('')
@@ -260,11 +262,12 @@ export function SecurityPage() {
       toast.success('Đã thêm Passkey')
     }
   }
-  const renamePasskey = async (passkey: PasskeySummary) => {
-    const name = window.prompt('Tên mới cho Passkey', passkey.name)?.trim()
-    if (!name || name === passkey.name) return
-    const result = await passkeyAction.run(() => apiClient.renamePasskey(passkey.id, name), { silent: true })
+  const renamePasskey = async () => {
+    const name = renameDraft.trim()
+    if (!passkeyToRename || !name || name === passkeyToRename.name) return
+    const result = await passkeyAction.run(() => apiClient.renamePasskey(passkeyToRename.id, name), { silent: true })
     if (result) {
+      setPasskeyToRename(null)
       setPasskeys((current) => current.map((item) => item.id === result.id ? result : item))
       toast.success('Đã đổi tên Passkey')
     }
@@ -282,7 +285,7 @@ export function SecurityPage() {
   }
   return (
     <div>
-      <Breadcrumb items={['Hồ sơ của tôi', 'Cài đặt & Bảo mật']} />
+      <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, { label: 'Hồ sơ của tôi', to: '/profile' }, 'Cài đặt & Bảo mật']} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <nav aria-label="Mục cài đặt" className="hidden lg:col-span-3 lg:block">
           <ul className="sticky top-28 space-y-1">
@@ -353,7 +356,7 @@ export function SecurityPage() {
                 <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
                   <span className="flex items-center gap-3 text-body-md"><Fingerprint className="size-5 text-primary-700" aria-hidden /><span><span className="font-semibold">{p.name}</span><span className="block text-caption text-neutral-700">Tạo {formatDate(p.createdAt)}{p.lastUsedAt && ` · Dùng gần nhất ${formatDate(p.lastUsedAt)}`}</span></span></span>
                   <span className="flex gap-1">
-                    <Button variant="ghost" size="sm" disabled={passkeyAction.loading} onClick={() => void renamePasskey(p)}>Đổi tên</Button>
+                    <Button variant="ghost" size="sm" disabled={passkeyAction.loading} onClick={() => { setRenameDraft(p.name); setPasskeyToRename(p) }}>Đổi tên</Button>
                     <Button variant="ghost" size="sm" disabled={passkeyAction.loading} className="text-danger-700" icon={<Trash2 className="size-4" />} onClick={() => setPasskeyToDelete(p)}>Xoá</Button>
                   </span>
                 </li>
@@ -371,6 +374,14 @@ export function SecurityPage() {
           </Card>
         </div>
       </div>
+
+      <Modal open={passkeyToRename !== null} onClose={() => setPasskeyToRename(null)} title="Đổi tên Passkey" size="sm"
+        footer={<><Button variant="outline" onClick={() => setPasskeyToRename(null)}>Huỷ</Button><Button loading={passkeyAction.loading} disabled={!renameDraft.trim() || renameDraft.trim() === passkeyToRename?.name} onClick={() => void renamePasskey()}>Lưu</Button></>}>
+        <form onSubmit={(e) => { e.preventDefault(); void renamePasskey() }}>
+          <TextInput label="Tên Passkey" value={renameDraft} max={LIMITS.passkeyName} autoFocus error={passkeyAction.error?.message}
+            onChange={(e) => setRenameDraft(e.target.value)} />
+        </form>
+      </Modal>
 
       <Modal open={passkeyToDelete !== null} onClose={() => setPasskeyToDelete(null)} title="Xoá Passkey?" tone="danger" size="sm"
         footer={<><Button variant="outline" onClick={() => setPasskeyToDelete(null)}>Huỷ</Button><Button variant="danger" loading={passkeyAction.loading} onClick={() => passkeyToDelete && void removePasskey(passkeyToDelete)}>Xoá Passkey</Button></>}>

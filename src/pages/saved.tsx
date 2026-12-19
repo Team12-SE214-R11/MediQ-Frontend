@@ -43,7 +43,7 @@ export function SavedPage() {
   const hasData = !!bookmarks.data
   return (
     <div className="mx-auto max-w-[845px]">
-      <Breadcrumb items={['Hồ sơ của tôi', 'Đã lưu']} />
+      <Breadcrumb items={[{ label: 'Trang chủ', to: '/' }, { label: 'Hồ sơ của tôi', to: '/profile' }, 'Đã lưu']} />
       <h1 className="text-h2 text-primary-900 md:text-h1">Đã lưu</h1>
       <p className="mt-1 mb-4 text-body-md text-neutral-700">Sắp xếp: mới lưu nhất trước</p>
       <p className="sr-only" role="status" aria-live="polite">{hasData ? `Đang hiển thị ${items.length} mục đã lưu.` : 'Đang tải nội dung đã lưu.'}</p>

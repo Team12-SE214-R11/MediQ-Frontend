@@ -1,8 +1,8 @@
 import { Outlet, Route, Routes, useLocation } from 'react-router'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { ErrorBoundary } from 'react-error-boundary'
 import { Button, Toaster } from './components/ui'
-import { AdminLayout, AppLayout, AuthLayout, ForbiddenPage, GuestOnly, NotFoundPage, RequireAuth, RequireRole, SuspendedPage } from './layouts'
+import { AdminLayout, AppLayout, AuthLayout, ForbiddenPage, GuestOnly, NotFoundPage, RequireAuth, RequireRole, SuspendedPage, WithSideNav } from './layouts'
 import { AccountsPage, AdminDashboardPage, AdminSecurityPage, AdminTagsPage, AuditLogPage, ReportsQueuePage, VerificationDetailPage, VerificationQueuePage } from './pages/admin'
 import { ForgotPasswordPage, LoginPage, RegisterPage, TwoFactorPage, VerifyPendingPage, VerifySuccessPage } from './pages/auth'
 import { ApplyVerificationPage, VerificationStatusPage } from './pages/dv'
@@ -10,6 +10,15 @@ import { ArticlesFeedPage, FeedPage, SearchPage, TagsPage } from './pages/feed'
 import { NotificationsPage } from './pages/notifications'
 import { PostDetailPage, PostFormPage } from './pages/posts'
 import { DoctorProfilePage, EditProfilePage, SavedPage, SecurityPage, UserProfilePage } from './pages/profile'
+
+/** Đổi trang (pathname) thì cuộn mượt lên đầu; đổi query/hash trong cùng trang thì giữ nguyên. */
+function ScrollToTop() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [pathname])
+  return null
+}
 
 function Member() {
   return (
@@ -42,6 +51,7 @@ function Authed() {
 export function App() {
   return (
     <>
+      <ScrollToTop />
       <Routes>
         {/* Nhóm xác thực: phần duy nhất Guest truy cập được */}
         <Route element={<GuestOnly><AuthLayout /></GuestOnly>}>
@@ -65,12 +75,14 @@ export function App() {
             <Route path="/questions/new" element={<PostFormPage kind="question" mode="create" />} />
             <Route path="/questions/:id/edit" element={<PostFormPage kind="question" mode="edit" />} />
             <Route path="/articles/:id/edit" element={<PostFormPage kind="article" mode="edit" />} />
-            <Route path="/profile" element={<UserProfilePage />} />
-            <Route path="/profile/edit" element={<EditProfilePage />} />
-            <Route path="/profile/saved" element={<SavedPage />} />
+            <Route element={<WithSideNav />}>
+              <Route path="/profile" element={<UserProfilePage />} />
+              <Route path="/profile/edit" element={<EditProfilePage />} />
+              <Route path="/profile/saved" element={<SavedPage />} />
+              <Route path="/doctor-verification/apply" element={<ApplyVerificationPage />} />
+              <Route path="/doctor-verification/status" element={<VerificationStatusPage />} />
+            </Route>
             <Route path="/settings/security" element={<SecurityPage />} />
-            <Route path="/doctor-verification/apply" element={<ApplyVerificationPage />} />
-            <Route path="/doctor-verification/status" element={<VerificationStatusPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
           </Route>
           <Route path="/articles/new" element={<RequireRole roles={['VERIFIED_DOCTOR']}><PostFormPage kind="article" mode="create" /></RequireRole>} />

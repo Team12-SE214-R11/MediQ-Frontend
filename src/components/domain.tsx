@@ -224,7 +224,7 @@ export function TagChip({
       {onRemove && (
         <button
           type="button"
-          aria-label={`Bỏ thẻ ${resolved.name}`}
+          aria-label={`Bỏ chủ đề ${resolved.name}`}
           onClick={onRemove}
           className="touch-target -mr-1 inline-flex size-6 items-center justify-center rounded-full hover:bg-teal-50"
         >
@@ -274,7 +274,7 @@ export function TagPicker({
   return (
     <div>
       <p className="mb-2 text-body-md font-medium text-neutral-900">
-        Chuyên khoa <span className="text-danger-600" aria-hidden>*</span>
+        Chủ đề <span className="text-danger-600" aria-hidden>*</span>
       </p>
       {value.length > 0 && (
         <div className="mb-3 flex flex-wrap gap-x-2 gap-y-3">
@@ -295,8 +295,8 @@ export function TagPicker({
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           disabled={atLimit}
-          placeholder={atLimit ? `Đã đạt giới hạn tối đa ${maxTags} thẻ` : 'Gõ để lọc thẻ chuyên khoa…'}
-          aria-label="Lọc thẻ chuyên khoa"
+          placeholder={atLimit ? `Đã đạt giới hạn tối đa ${maxTags} chủ đề` : 'Gõ để lọc chủ đề…'}
+          aria-label="Lọc chủ đề"
           className={cn(
             'h-12 w-full rounded-md border bg-white px-3 text-body-lg placeholder:text-neutral-500 focus:border-primary-500 focus:ring-3 focus:ring-primary-500/15 focus:outline-none disabled:bg-neutral-100 disabled:text-neutral-500 md:h-11 md:text-body-md',
             error ? 'border-danger-600' : 'border-neutral-500',
@@ -304,10 +304,10 @@ export function TagPicker({
         />
         {open && !atLimit && (
           <ul className="absolute z-[500] mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-neutral-200 bg-white py-1 shadow-md" role="listbox">
-            {tagsQuery.isLoading && <li className="px-3 py-3 text-body-md text-neutral-700">Đang tải thẻ chuyên khoa…</li>}
-            {tagsQuery.isError && <li className="px-3 py-3 text-body-md text-danger-700">Không tải được danh mục thẻ. Vui lòng thử lại.</li>}
+            {tagsQuery.isLoading && <li className="px-3 py-3 text-body-md text-neutral-700">Đang tải chủ đề…</li>}
+            {tagsQuery.isError && <li className="px-3 py-3 text-body-md text-danger-700">Không tải được danh mục chủ đề. Vui lòng thử lại.</li>}
             {!tagsQuery.isLoading && !tagsQuery.isError && filtered.length === 0 && (
-              <li className="px-3 py-3 text-body-md text-neutral-700">Không có thẻ phù hợp. Thẻ do Quản trị viên tạo.</li>
+              <li className="px-3 py-3 text-body-md text-neutral-700">Không có chủ đề phù hợp. Chủ đề do Quản trị viên tạo.</li>
             )}
             {filtered.map((t) => (
               <li key={t.id}>
@@ -327,7 +327,7 @@ export function TagPicker({
         )}
       </div>
       <p className={cn('mt-1 text-caption', error ? 'text-danger-700' : 'text-neutral-500')} role={error ? 'alert' : undefined}>
-        {error ?? `Đã chọn ${value.length}/${maxTags} thẻ. Cần chọn từ 1 đến ${maxTags} thẻ chuyên khoa.`}
+        {error ?? `Đã chọn ${value.length}/${maxTags} chủ đề. Cần chọn từ 1 đến ${maxTags} chủ đề.`}
       </p>
     </div>
   )

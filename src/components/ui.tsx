@@ -1,5 +1,6 @@
 /* eslint-disable react/only-export-components */
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Loader2, ShieldAlert, X } from 'lucide-react'
+import { Link } from 'react-router'
 import {
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
@@ -551,15 +552,21 @@ export function Pagination({ page, pageCount, onChange, summary }: { page: numbe
   )
 }
 
-export function Breadcrumb({ items }: { items: string[] }) {
+export function Breadcrumb({ items }: { items: (string | { label: string; to: string })[] }) {
   return (
     <nav aria-label="Breadcrumb" className="mb-4 flex flex-wrap items-center gap-y-1 break-words text-body-md text-neutral-700">
-      {items.map((it, i) => (
-        <span key={it} className="min-w-0 break-words">
-          {i > 0 && <span className="mx-2 text-neutral-500" aria-hidden>›</span>}
-          <span className={i === items.length - 1 ? 'font-semibold text-neutral-900' : undefined}>{it}</span>
-        </span>
-      ))}
+      {items.map((it, i) => {
+        const label = typeof it === 'string' ? it : it.label
+        const last = i === items.length - 1
+        return (
+          <span key={label} className="min-w-0 break-words">
+            {i > 0 && <span className="mx-2 text-neutral-500" aria-hidden>›</span>}
+            {typeof it === 'string' || last
+              ? <span className={last ? 'font-semibold text-neutral-900' : undefined} aria-current={last ? 'page' : undefined}>{label}</span>
+              : <Link to={it.to} className="text-primary-700 hover:underline">{label}</Link>}
+          </span>
+        )
+      })}
     </nav>
   )
 }
