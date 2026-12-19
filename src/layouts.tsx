@@ -126,6 +126,7 @@ const NAV = [
   { to: '/articles', label: 'Bài viết', icon: BookOpen },
   { to: '/tags', label: 'Chủ đề', icon: Hash },
   { to: '/search', label: 'Tìm kiếm', icon: Search },
+  { to: '/notifications', label: 'Thông báo', icon: Bell },
   { to: '/profile/saved', label: 'Đã lưu', icon: Bookmark },
 ]
 

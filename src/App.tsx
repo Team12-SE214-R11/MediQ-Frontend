@@ -81,9 +81,9 @@ export function App() {
               <Route path="/profile/saved" element={<SavedPage />} />
               <Route path="/doctor-verification/apply" element={<ApplyVerificationPage />} />
               <Route path="/doctor-verification/status" element={<VerificationStatusPage />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
             </Route>
             <Route path="/settings/security" element={<SecurityPage />} />
-            <Route path="/notifications" element={<NotificationsPage />} />
           </Route>
           <Route path="/articles/new" element={<RequireRole roles={['VERIFIED_DOCTOR']}><PostFormPage kind="article" mode="create" /></RequireRole>} />
           {/* Trang chi tiết: Admin mở được ở chế độ chỉ đọc qua liên kết kiểm duyệt */}
